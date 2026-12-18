@@ -220,7 +220,8 @@ String buildConnectUrl({
   // Double-encoded to match `ts/sdk/src/triwallet.ts` (URLSearchParams over
   // `encodeURIComponent(JSON.stringify(request))`); TriWallet decodes once then
   // `decodeURIComponent` + `JSON.parse`.
-  final payload = Uri.encodeComponent(Uri.encodeComponent(jsonEncode(request.toJson())));
+  final payload =
+      Uri.encodeComponent(Uri.encodeComponent(jsonEncode(request.toJson())));
   final q = StringBuffer('$base$triWalletConnectPath?spc_request=$payload');
   if (redirectUri != null) {
     q.write('&redirect_uri=${Uri.encodeComponent(redirectUri)}');

@@ -7,7 +7,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'types.dart';
 import 'wallet_pq.dart' show PqSignedTx;
 
 /// Error raised when the node returns a JSON-RPC error object.
@@ -64,6 +66,12 @@ class SierpinskiClientConfig {
   /// Allow retries/failover for mutating methods.
   final bool retryUnsafeMethods;
 
+  /// WebSocket URL override (default derived from [nodeUrl]: `http`→`ws` + `/ws`).
+  final String? wsUrl;
+
+  /// Auto-reconnect interval for WebSocket subscriptions.
+  final Duration reconnectInterval;
+
   const SierpinskiClientConfig({
     required this.nodeUrl,
     this.fallbackNodeUrls = const [],
@@ -73,6 +81,8 @@ class SierpinskiClientConfig {
     this.retryDelay = Duration.zero,
     this.idempotencyKeyPrefix = '',
     this.retryUnsafeMethods = false,
+    this.wsUrl,
+    this.reconnectInterval = const Duration(seconds: 3),
   });
 }
 
@@ -205,6 +215,18 @@ class SierpinskiClient {
   final http.Client _http;
   int _rpcId = 0;
 
+  // WebSocket state (events + escrow events use separate sockets, like TS).
+  final Map<String, Set<NodeEventHandler>> _wsHandlers = {};
+  WebSocketChannel? _ws;
+  StreamSubscription<dynamic>? _wsSub;
+  bool _wsReady = false;
+  bool _wsConnecting = false;
+  Timer? _wsReconnectTimer;
+  WebSocketChannel? _escrowWs;
+  StreamSubscription<dynamic>? _escrowSub;
+  Timer? _escrowReconnectTimer;
+  final List<_EscrowSubscription> _escrowHandlers = [];
+
   SierpinskiClient(this._cfg, {http.Client? httpClient})
       : _http = httpClient ?? http.Client(),
         _rpcUrls = [
@@ -245,8 +267,12 @@ class SierpinskiClient {
     for (var round = 0; round <= maxRounds; round++) {
       for (final url in urls) {
         final attempt = await _rpcOnce(url, body, headers);
-        if (attempt.ok) return attempt.value as T;
-        if (!attempt.retryable) throw attempt.error!;
+        if (attempt.ok) {
+          return attempt.value as T;
+        }
+        if (!attempt.retryable) {
+          throw attempt.error!;
+        }
         lastError = attempt.error;
       }
       if (round < maxRounds && _cfg.retryDelay > Duration.zero) {
@@ -385,7 +411,9 @@ class SierpinskiClient {
   Future<List<TokenBalance>> getBalances(String address) async {
     final res = await _rpc(
         'getAddressTokenBalances', {'address': address, 'caller_principal': 0});
-    if (res is! List) return const [];
+    if (res is! List) {
+      return const [];
+    }
     return [
       for (final item in res)
         if (item is Map) TokenBalance.fromJson(Map<String, dynamic>.from(item)),
@@ -396,7 +424,9 @@ class SierpinskiClient {
   Future<List<TxSummary>> getAccountTransactions(String address) async {
     final res = await _rpc(
         'getAddressTransactions', {'address': address, 'caller_principal': 0});
-    if (res is! List) return const [];
+    if (res is! List) {
+      return const [];
+    }
     return [
       for (final item in res)
         if (item is Map) TxSummary.fromJson(Map<String, dynamic>.from(item)),
@@ -409,7 +439,9 @@ class SierpinskiClient {
         await _rpc('getNames', {'address': address, 'caller_principal': 0});
     final m = res is Map ? res : <String, dynamic>{};
     final names = m['names'];
-    if (names is! List) return const [];
+    if (names is! List) {
+      return const [];
+    }
     return [for (final n in names) '$n'];
   }
 
@@ -419,7 +451,9 @@ class SierpinskiClient {
         await _rpc('lookupAddress', {'address': name, 'caller_principal': 0});
     final m = res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
     final owner = m['owner_address'];
-    if (m['found'] == true && owner != null) return '$owner';
+    if (m['found'] == true && owner != null) {
+      return '$owner';
+    }
     return null;
   }
 
@@ -427,15 +461,579 @@ class SierpinskiClient {
   Future<List<KycSbt>> getSbts(String address) async {
     final res =
         await _rpc('kyc_list', {'address': address, 'caller_principal': 0});
-    if (res is! List) return const [];
+    if (res is! List) {
+      return const [];
+    }
     return [
       for (final item in res)
         if (item is Map) KycSbt.fromJson(Map<String, dynamic>.from(item)),
     ];
   }
 
-  /// Close the underlying HTTP client.
-  void close() => _http.close();
+  /// Like [getBalance] but returns the address echo alongside the balance.
+  Future<BalanceResult> getBalanceFull(String address) async {
+    final raw =
+        await _rpc('getBalance', {'address': address, 'caller_principal': 0});
+    final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    return BalanceResult(
+      address: m['address'] is String ? '${m['address']}' : address,
+      balance: _parseBalance(raw),
+    );
+  }
+
+  String get _wsUrl {
+    final cfg = _cfg.wsUrl;
+    if (cfg != null && cfg.isNotEmpty) {
+      return cfg;
+    }
+    return '${_cfg.nodeUrl.replaceFirst(RegExp('^http'), 'ws').replaceAll(RegExp(r'/+$'), '')}/ws';
+  }
+
+  // ── WebSocket event stream ───────────────────────────────────────────────
+
+  /// Subscribe to real-time node events (`blocks` | `transactions`).
+  /// Returns an unsubscribe function.
+  UnsubscribeFn subscribe(String topic, NodeEventHandler handler) {
+    final handlers = _wsHandlers.putIfAbsent(topic, () => <NodeEventHandler>{});
+    handlers.add(handler);
+    _ensureWs();
+    return () {
+      handlers.remove(handler);
+    };
+  }
+
+  /// Whether the event WebSocket is currently open.
+  bool get wsConnected => _wsReady;
+
+  void _ensureWs() {
+    if (_ws != null || _wsConnecting) {
+      return;
+    }
+    _connectWs();
+  }
+
+  void _connectWs() {
+    _wsConnecting = true;
+    try {
+      final ch = WebSocketChannel.connect(Uri.parse(_wsUrl));
+      _ws = ch;
+      _wsSub = ch.stream.listen(
+        (dynamic frame) {
+          try {
+            final parsed = jsonDecode('$frame');
+            if (parsed is! Map) {
+              return;
+            }
+            final m = Map<String, dynamic>.from(parsed);
+            final type = '${m['type'] ?? ''}';
+            final topic = type == 'block' ? 'blocks' : 'transactions';
+            final data = m['data'] is Map
+                ? Map<String, dynamic>.from(m['data'] as Map)
+                : <String, dynamic>{};
+            final event = NodeEvent(type, data);
+            for (final h in List.of(_wsHandlers[topic] ?? const {})) {
+              h(event);
+            }
+          } catch (_) {
+            // malformed frame — ignore
+          }
+        },
+        onDone: () {
+          _ws = null;
+          _wsSub = null;
+          _wsReady = false;
+          _wsConnecting = false;
+          _scheduleReconnect();
+        },
+        onError: (Object _) {
+          _wsSub?.cancel();
+          _wsSub = null;
+          _ws = null;
+          _wsReady = false;
+          _wsConnecting = false;
+          _scheduleReconnect();
+        },
+        cancelOnError: true,
+      );
+      ch.ready.then((_) {
+        _wsReady = true;
+        _wsConnecting = false;
+        for (final topic in _wsHandlers.keys) {
+          ch.sink.add(jsonEncode({'action': 'subscribe', 'topic': topic}));
+        }
+      }).catchError((Object _) {
+        _wsConnecting = false;
+      });
+    } catch (_) {
+      _wsConnecting = false;
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    if (_wsHandlers.isEmpty) {
+      return;
+    }
+    if (_wsReconnectTimer != null) {
+      return;
+    }
+    _wsReconnectTimer = Timer(_cfg.reconnectInterval, () {
+      _wsReconnectTimer = null;
+      if (_wsHandlers.isNotEmpty) _connectWs();
+    });
+  }
+
+  /// Disconnect WebSockets and cancel reconnect timers.
+  void disconnect() {
+    _wsReconnectTimer?.cancel();
+    _wsReconnectTimer = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    _ws?.sink.close();
+    _ws = null;
+    _wsReady = false;
+    _wsConnecting = false;
+    _escrowReconnectTimer?.cancel();
+    _escrowReconnectTimer = null;
+    _escrowSub?.cancel();
+    _escrowSub = null;
+    _escrowWs?.sink.close();
+    _escrowWs = null;
+    _escrowHandlers.clear();
+  }
+
+  // ── Escrow RPC wrappers ──────────────────────────────────────────────────
+
+  Future<EscrowMutationResult> createEscrow(CreateEscrowParams params) async {
+    final raw = await _rpc<Map<String, dynamic>>('createEscrow', {
+      if (params.escrowId != null)
+        'escrow_id': toWireInteger(params.escrowId!, 'escrow_id'),
+      'mode': params.mode,
+      'buyer': _toWireActor(params.buyer),
+      'seller': _toWireActor(params.seller),
+      if (params.arbiter != null) 'arbiter': _toWireActor(params.arbiter!),
+      'amount': toWireInteger(params.amount, 'amount'),
+      if (params.autoRefundAt != null)
+        'auto_refund_at': toWireInteger(params.autoRefundAt!, 'auto_refund_at'),
+      'caller_principal': 0,
+    });
+    return _mapEscrowMutationResult(raw);
+  }
+
+  Future<EscrowMutationResult> fundEscrow(EscrowActionParams params) =>
+      _escrowAction('fundEscrow', params);
+
+  Future<EscrowMutationResult> releaseEscrow(EscrowActionParams params) =>
+      _escrowAction('releaseEscrow', params);
+
+  Future<EscrowMutationResult> refundEscrow(EscrowActionParams params) =>
+      _escrowAction('refundEscrow', params);
+
+  Future<EscrowMutationResult> disputeEscrow(EscrowActionParams params) =>
+      _escrowAction('disputeEscrow', params);
+
+  Future<EscrowMutationResult> _escrowAction(
+      String method, EscrowActionParams params) async {
+    final raw = await _rpc<Map<String, dynamic>>(method, {
+      'escrow_id': toWireInteger(params.escrowId, 'escrow_id'),
+      if (params.actor != null) 'actor': _toWireActor(params.actor!),
+      'caller_principal': 0,
+    });
+    return _mapEscrowMutationResult(raw);
+  }
+
+  Future<EscrowMutationResult> resolveDispute(
+      ResolveDisputeParams params) async {
+    final raw = await _rpc<Map<String, dynamic>>('resolveDispute', {
+      'escrow_id': toWireInteger(params.escrowId, 'escrow_id'),
+      'actor': _toWireActor(params.actor),
+      'outcome': params.outcome,
+      'caller_principal': 0,
+    });
+    return _mapEscrowMutationResult(raw);
+  }
+
+  Future<EscrowRecord> getEscrow(GetEscrowParams params) async {
+    final raw = await _rpc<Map<String, dynamic>>('getEscrow', {
+      'escrow_id': toWireInteger(params.escrowId, 'escrow_id'),
+      if (params.now != null) 'now': toWireInteger(params.now!, 'now'),
+      'caller_principal': 0,
+    });
+    return _mapEscrowRecord(raw);
+  }
+
+  /// Subscribe to escrow events (filtered client-side). Returns unsubscribe.
+  UnsubscribeFn subscribeEscrowEvents(
+      EscrowEventFilter filter, EscrowEventHandler handler) {
+    final entry = _EscrowSubscription(filter, handler);
+    _escrowHandlers.add(entry);
+    _ensureEscrowWs();
+    return () {
+      _escrowHandlers.remove(entry);
+      if (_escrowHandlers.isEmpty) {
+        _escrowReconnectTimer?.cancel();
+        _escrowReconnectTimer = null;
+        _escrowSub?.cancel();
+        _escrowSub = null;
+        _escrowWs?.sink.close();
+        _escrowWs = null;
+      }
+    };
+  }
+
+  void _ensureEscrowWs() {
+    if (_escrowWs != null || _escrowHandlers.isEmpty) {
+      return;
+    }
+    final ch = WebSocketChannel.connect(Uri.parse(_wsUrl));
+    _escrowWs = ch;
+    _escrowSub = ch.stream.listen(
+      (dynamic frame) {
+        try {
+          final parsed = jsonDecode('$frame');
+          if (parsed is! Map) {
+            return;
+          }
+          final m = Map<String, dynamic>.from(parsed);
+          if (m['event'] != 'escrow_event') {
+            return;
+          }
+          final data = m['data'];
+          if (data is! Map) {
+            return;
+          }
+          final d = Map<String, dynamic>.from(data);
+          final event = EscrowEvent(
+            action: '${d['action'] ?? ''}',
+            escrowId: _toBigInt(d['escrow_id']),
+            status: '${d['status'] ?? 'created'}',
+            buyer: _toBigInt(d['buyer']),
+            seller: _toBigInt(d['seller']),
+            amount: _toBigInt(d['amount']),
+            timestamp: _toBigInt(d['timestamp']),
+            raw: m,
+          );
+          for (final entry in List.of(_escrowHandlers)) {
+            if (!_matchesEscrowFilter(event, entry.filter)) {
+              continue;
+            }
+            entry.handler(event);
+          }
+        } catch (_) {
+          // ignore malformed payload
+        }
+      },
+      onDone: () {
+        _escrowWs = null;
+        _escrowSub = null;
+        if (_escrowHandlers.isNotEmpty) {
+          _escrowReconnectTimer?.cancel();
+          _escrowReconnectTimer = Timer(_cfg.reconnectInterval, () {
+            _escrowReconnectTimer = null;
+            _ensureEscrowWs();
+          });
+        }
+      },
+      onError: (Object _) {
+        _escrowSub?.cancel();
+        _escrowSub = null;
+        _escrowWs = null;
+        if (_escrowHandlers.isNotEmpty) {
+          _escrowReconnectTimer?.cancel();
+          _escrowReconnectTimer = Timer(_cfg.reconnectInterval, () {
+            _escrowReconnectTimer = null;
+            _ensureEscrowWs();
+          });
+        }
+      },
+      cancelOnError: true,
+    );
+    ch.ready.then((_) {
+      ch.sink
+          .add(jsonEncode({'action': 'subscribe', 'topic': 'escrow_events'}));
+    }).catchError((Object _) {});
+  }
+
+  // ── Multi-Sig ─────────────────────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> createMultisig(CreateMultisigParams params) =>
+      rpc<Map<String, dynamic>>('createMultisig', {
+        'signers': params.signers,
+        'threshold': params.threshold,
+      });
+
+  Future<Map<String, dynamic>> getMultisigAccount(int accountId) =>
+      rpc<Map<String, dynamic>>(
+          'getMultisigAccount', {'account_id': accountId});
+
+  Future<Map<String, dynamic>> getMultisigByAddress(String address) =>
+      rpc<Map<String, dynamic>>('getMultisigByAddress', {'address': address});
+
+  Future<Map<String, dynamic>> proposeMultisigTx(
+          ProposeMultisigTxParams params) =>
+      rpc<Map<String, dynamic>>('proposeMultisigTx', {
+        'account_id': params.accountId,
+        'proposal_type': params.proposalType,
+        'data_b64': params.dataB64,
+      });
+
+  Future<Map<String, dynamic>> approveMultisigTx(
+          ApproveMultisigTxParams params) =>
+      rpc<Map<String, dynamic>>('approveMultisigTx', {
+        'account_id': params.accountId,
+        'tx_id': params.txId,
+      });
+
+  Future<Map<String, dynamic>> executeMultisigTx(
+          ExecuteMultisigTxParams params) =>
+      rpc<Map<String, dynamic>>('executeMultisigTx', {
+        'account_id': params.accountId,
+        'tx_id': params.txId,
+      });
+
+  Future<List<Map<String, dynamic>>> getMultisigPendingTxs(
+      GetMultisigPendingTxsParams params) async {
+    final res = await rpc<Object?>(
+        'getMultisigPendingTxs', {'account_id': params.accountId});
+    if (res is! List) {
+      return const [];
+    }
+    return [
+      for (final item in res)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  Future<Map<String, dynamic>> cancelMultisigTx(
+          CancelMultisigTxParams params) =>
+      rpc<Map<String, dynamic>>('cancelMultisigTx', {
+        'account_id': params.accountId,
+        'tx_id': params.txId,
+      });
+
+  Future<Map<String, dynamic>> revokeMultisigApproval(
+          RevokeMultisigApprovalParams params) =>
+      rpc<Map<String, dynamic>>('revokeMultisigApproval', {
+        'account_id': params.accountId,
+        'tx_id': params.txId,
+      });
+
+  // ── Confidential pool ─────────────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> enableConfidential(
+          EnableConfidentialParams params) =>
+      rpc<Map<String, dynamic>>('enableConfidential', {
+        'token': params.token,
+        'from': params.from,
+        'enable': params.enable ?? true,
+      });
+
+  Future<ConfidentialOpResult> shield(ShieldParams params) async {
+    final raw = await rpc<Map<String, dynamic>>('shield', {
+      'token': params.token,
+      'from': params.from,
+      'amount': '${params.amount}',
+      'commitment': params.commitment,
+      'dummy_commitment': params.dummyCommitment,
+      'proof': params.proof,
+    });
+    return ConfidentialOpResult(
+      status: '${raw['status'] ?? ''}',
+      proofDigest:
+          raw['proof_digest'] == null ? null : '${raw['proof_digest']}',
+    );
+  }
+
+  Future<ConfidentialOpResult> shieldedTransfer(
+      ConfidentialTransferParams params) async {
+    final raw = await rpc<Map<String, dynamic>>('shieldedTransfer', {
+      'token': params.token,
+      'from': params.from,
+      'fee': '${params.fee ?? 0}',
+      'anchor': params.anchor,
+      'nullifiers': params.nullifiers,
+      'commitments': params.commitments,
+      'proof': params.proof,
+    });
+    return ConfidentialOpResult(
+      status: '${raw['status'] ?? ''}',
+      proofDigest:
+          raw['proof_digest'] == null ? null : '${raw['proof_digest']}',
+    );
+  }
+
+  Future<ConfidentialOpResult> unshield(UnshieldParams params) async {
+    final raw = await rpc<Map<String, dynamic>>('unshield', {
+      'token': params.token,
+      'from': params.from,
+      'fee': '${params.fee ?? 0}',
+      'anchor': params.anchor,
+      'nullifiers': params.nullifiers,
+      'commitments': params.commitments,
+      'exit_amount': '${params.exitAmount}',
+      'to': params.to,
+      'proof': params.proof,
+    });
+    return ConfidentialOpResult(
+      status: '${raw['status'] ?? ''}',
+      proofDigest:
+          raw['proof_digest'] == null ? null : '${raw['proof_digest']}',
+    );
+  }
+
+  Future<ProofUploadResult> submitProof(String proof) async {
+    final raw =
+        await rpc<Map<String, dynamic>>('submitProof', {'proof': proof});
+    return ProofUploadResult(
+      proofDigest: '${raw['proof_digest'] ?? ''}',
+      bytes: int.tryParse('${raw['bytes'] ?? 0}') ?? 0,
+    );
+  }
+
+  Future<ConfidentialPoolInfo> getPoolInfo(String token) async {
+    final raw =
+        await rpc<Map<String, dynamic>>('getPoolInfo', {'token': token});
+    return ConfidentialPoolInfo(
+      enabled: raw['enabled'] == true,
+      root: raw['root'] == null ? null : '${raw['root']}',
+      escrow: int.tryParse('${raw['escrow'] ?? 0}') ?? 0,
+      fees: int.tryParse('${raw['fees'] ?? 0}') ?? 0,
+      notes: int.tryParse('${raw['notes'] ?? 0}') ?? 0,
+      anchors:
+          raw['anchors'] == null ? null : int.tryParse('${raw['anchors']}'),
+    );
+  }
+
+  Future<PoolLeaves> getPoolLeaves(String token,
+      {int from = 0, int limit = 512}) async {
+    final raw = await rpc<Map<String, dynamic>>(
+        'getPoolLeaves', {'token': token, 'from': from, 'limit': limit});
+    final leaves = raw['leaves'];
+    return PoolLeaves(
+      count: int.tryParse('${raw['count'] ?? 0}') ?? 0,
+      from: int.tryParse('${raw['from'] ?? from}') ?? from,
+      leaves: [
+        if (leaves is List)
+          for (final l in leaves)
+            if (l is Map)
+              PoolLeaf(
+                index: int.tryParse('${l['index'] ?? 0}') ?? 0,
+                commitment: '${l['commitment'] ?? ''}',
+              ),
+      ],
+    );
+  }
+
+  Future<NullifierStatus> getNullifierStatus(
+      String token, String nullifier) async {
+    final raw = await rpc<Map<String, dynamic>>(
+        'getNullifierStatus', {'token': token, 'nullifier': nullifier});
+    return NullifierStatus(spent: raw['spent'] == true);
+  }
+
+  Future<Map<String, dynamic>> submitNotes({
+    required String token,
+    required String commitment,
+    required List<String> envelopes,
+  }) =>
+      rpc<Map<String, dynamic>>('submitNotes', {
+        'token': token,
+        'commitment': commitment,
+        'envelopes': envelopes,
+      });
+
+  Future<Map<String, dynamic>> submitProduct({
+    String? from,
+    required Object productId,
+    required List<Map<String, Object?>> legs,
+  }) =>
+      rpc<Map<String, dynamic>>('submitProduct', {
+        if (from != null) 'from': from,
+        'product_id': productId,
+        'legs': legs,
+      });
+
+  Future<Map<String, dynamic>> getProduct(String digest) =>
+      rpc<Map<String, dynamic>>('getProduct', {'digest': digest});
+
+  Future<Map<String, dynamic>> getNoteCiphertext(String commitment) =>
+      rpc<Map<String, dynamic>>(
+          'getNoteCiphertext', {'commitment': commitment});
+
+  Future<Map<String, dynamic>> getNoteCiphertexts(List<String> commitments) =>
+      rpc<Map<String, dynamic>>(
+          'getNoteCiphertext', {'commitments': commitments});
+
+  /// Close the underlying HTTP client and disconnect WebSockets.
+  void close() {
+    disconnect();
+    _http.close();
+  }
+}
+
+class _EscrowSubscription {
+  final EscrowEventFilter filter;
+  final EscrowEventHandler handler;
+  const _EscrowSubscription(this.filter, this.handler);
+}
+
+String _toWireActor(Object value) =>
+    value is BigInt ? value.toString() : '$value';
+
+BigInt _toBigInt(Object? value) {
+  if (value is BigInt) {
+    return value;
+  }
+  if (value is num) {
+    return BigInt.from(value.truncate());
+  }
+  if (value is String) {
+    return BigInt.tryParse(value) ?? BigInt.zero;
+  }
+  return BigInt.zero;
+}
+
+bool _toBoolean(Object? value) => value == true || value == 'true';
+
+EscrowMutationResult _mapEscrowMutationResult(Map<String, dynamic> raw) {
+  return EscrowMutationResult(
+    accepted: _toBoolean(raw['accepted']),
+    escrowId: _toBigInt(raw['escrow_id']),
+    status: '${raw['status'] ?? 'created'}',
+    settled: raw.containsKey('settled') ? _toBoolean(raw['settled']) : null,
+    outcome: raw['outcome'] == null ? null : '${raw['outcome']}',
+  );
+}
+
+EscrowRecord _mapEscrowRecord(Map<String, dynamic> raw) {
+  return EscrowRecord(
+    accepted: _toBoolean(raw['accepted']),
+    escrowId: _toBigInt(raw['escrow_id']),
+    mode: '${raw['mode'] ?? '2of2'}',
+    status: '${raw['status'] ?? 'created'}',
+    buyer: _toBigInt(raw['buyer']),
+    seller: _toBigInt(raw['seller']),
+    arbiter: _toBigInt(raw['arbiter']),
+    amount: _toBigInt(raw['amount']),
+    createdAt: _toBigInt(raw['created_at']),
+    autoRefundAt: _toBigInt(raw['auto_refund_at']),
+    fundedAt: _toBigInt(raw['funded_at']),
+    closedAt: _toBigInt(raw['closed_at']),
+    settlement: '${raw['settlement'] ?? 'none'}',
+  );
+}
+
+bool _matchesEscrowFilter(EscrowEvent event, EscrowEventFilter filter) {
+  if (filter.action != null && filter.action != event.action) {
+    return false;
+  }
+  if (filter.escrowId != null && filter.escrowId != event.escrowId) {
+    return false;
+  }
+  if (filter.status != null && filter.status != event.status) {
+    return false;
+  }
+  return true;
 }
 
 class _Attempt {
@@ -454,18 +1052,26 @@ class _Attempt {
 
 Object? _withDefaultCallerPrincipal(Object? params) {
   if (params is Map) {
-    if (params.containsKey('caller_principal')) return params;
+    if (params.containsKey('caller_principal')) {
+      return params;
+    }
     return {...params, 'caller_principal': 0};
   }
   return params;
 }
 
 BigInt _parseBalance(Object? raw) {
-  if (raw is! Map) return BigInt.zero;
+  if (raw is! Map) {
+    return BigInt.zero;
+  }
   for (final key in ['balance', 'balance_uspc', 'uspc', 'amount']) {
     final v = raw[key];
-    if (v == null) continue;
-    if (v is num) return BigInt.from(v);
+    if (v == null) {
+      continue;
+    }
+    if (v is num) {
+      return BigInt.from(v);
+    }
     if (v is String) {
       final parsed = BigInt.tryParse(v);
       if (parsed != null) return parsed;

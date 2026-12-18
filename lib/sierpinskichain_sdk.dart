@@ -6,13 +6,43 @@
 /// same signing preimages and the same PQ envelopes.
 library;
 
+export 'src/ai.dart';
+export 'src/app_grant.dart';
+export 'src/app_state.dart'
+    show
+        AppStateClient,
+        AppStateClientConfig,
+        AppSession,
+        AppEntry,
+        AppCreateResult,
+        AppPutResult,
+        AppRootResult,
+        AppMutationResult,
+        AppFlagResult,
+        StateOpProofInput,
+        PreparedOp,
+        PreparedBatch,
+        PrepareParams,
+        createSessionStatement,
+        newOpId,
+        submitWithRetry,
+        appRoleReader,
+        appRoleWriter,
+        appRoleAdmin;
 export 'src/base58.dart';
 export 'src/bip39.dart';
 export 'src/bytes.dart';
 export 'src/client.dart';
+export 'src/contract.dart';
 export 'src/domain.dart';
 export 'src/kem_wrap.dart';
+export 'src/kv.dart';
+export 'src/legacy_migration.dart';
 export 'src/kyc.dart';
+export 'src/pq_migration.dart' hide v3FullLen;
+export 'src/storage.dart';
+export 'src/token.dart';
+export 'src/types.dart';
 export 'src/triwallet.dart';
 // Web popup/redirect transport on web; a stub on other platforms.
 export 'src/triwallet_transport_stub.dart'
