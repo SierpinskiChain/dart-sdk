@@ -10,14 +10,11 @@ addresses, v3 transfer preimage, ML-DSA-65, ML-KEM-768, BIP39 seeds) pass.
 
 ## Install
 
-From the public repo (`git@github.com:SierpinskiChain/dart-sdk.git`):
+From [pub.dev](https://pub.dev/packages/sierpinskichain_sdk):
 
 ```yaml
 dependencies:
-  sierpinskichain_sdk:
-    git:
-      url: https://github.com/SierpinskiChain/dart-sdk.git
-      ref: main   # or a tag, e.g. v1.10.1
+  sierpinskichain_sdk: ^1.12.0
 ```
 
 Then `dart pub get`.
