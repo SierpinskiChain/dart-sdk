@@ -13,6 +13,10 @@ export 'src/client.dart';
 export 'src/domain.dart';
 export 'src/kem_wrap.dart';
 export 'src/kyc.dart';
+export 'src/triwallet.dart';
+// Web popup/redirect transport on web; a stub on other platforms.
+export 'src/triwallet_transport_stub.dart'
+    if (dart.library.js_interop) 'src/triwallet_web.dart';
 export 'src/wallet.dart';
 export 'src/wallet_mnemonic.dart';
 export 'src/wallet_pq.dart';

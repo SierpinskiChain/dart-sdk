@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.11.0
+
+### Added
+- **TriWallet (dApp wallet connector)** — mirrors `sdk/ts/src/triwallet.ts`:
+  - Protocol (transport-agnostic): `DappRequest`/`DappResponse`, `TxParams`,
+    `TriWalletConnectResult`, `TriWalletSignResult`, `TriWalletSendResult`,
+    `WalletRedirectResult`, `DappMethod`, `buildConnectUrl`,
+    `buildRedirectUrl`, `normalizeConnectResult`, `normalizePqBinding`,
+    `parseSignResult`, `parseSendResult`, `addressAliasMap`,
+    `resolveConnectedAddress`, `parseRedirectResponse`.
+  - `TriWalletConnector` over a caller-supplied `TriWalletTransport`
+    (`connect`, `signMessage`, `sendTransaction`, `signTypedData`, `hasSbt`,
+    `resolveSpName`, `createDid`, `getAccountKind`, `openMpcSession`).
+  - Web transport (`dart:library.js_interop` only): popup (`window.open` +
+    `postMessage` `SPC_RESPONSE`, timeout, popup-closed detection) and redirect
+    flow (`redirectConnect`/`redirectSignMessage`/`redirectSendTransaction` +
+    `consumeWalletRedirect`, `isStandalonePwa`, `shouldUseRedirectFlow`). On
+    non-web platforms a stub is exported; supply your own transport (WebView /
+    deep link).
+
 ## 1.10.1
 
 - Initial Dart SDK release.
