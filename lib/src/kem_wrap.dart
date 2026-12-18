@@ -116,6 +116,13 @@ int? envelopePlaintextLen(Uint8List envelope) {
 /// Total envelope length for a plaintext of [plaintextLen] bytes.
 int envelopeLen(int plaintextLen) => kemOverhead + plaintextLen;
 
+/// Alias for [envelopeLen] matching the TS export name.
+int kemEnvelopeLen(int plaintextLen) => envelopeLen(plaintextLen);
+
+/// Alias for [envelopePlaintextLen] matching the TS export name.
+int? kemEnvelopePlaintextLen(Uint8List envelope) =>
+    envelopePlaintextLen(envelope);
+
 final cg.AesGcm _aes = cg.AesGcm.with256bits();
 
 /// Wrap [plaintext] to an ML-KEM-768 public key (1184 bytes).

@@ -103,7 +103,7 @@ class MpcSignerConfig {
 const Duration _defaultRequestTtl = Duration(minutes: 5);
 const int _signatureBytes = 64;
 
-class MpcSigner {
+class MpcSigner implements MpcSignerLike {
   final MpcSignerConfig _cfg;
   final int Function() _now;
 
@@ -138,6 +138,7 @@ class MpcSigner {
   }) =>
       _device().sign(sessionId, preimage, commitments);
 
+  @override
   Future<SignedTx> signTransaction(
       String from, String to, BigInt amount, BigInt nonce) async {
     _assertFrom(from);
@@ -155,6 +156,7 @@ class MpcSigner {
     );
   }
 
+  @override
   Future<SignedContractCall> signContractCall(
     String contractSp,
     String method,

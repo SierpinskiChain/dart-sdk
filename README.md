@@ -141,9 +141,15 @@ available on web too. Parsing/normalization is the same as the TS SDK:
 - **TriWallet**: same protocol, result normalization and v1→v2 alias map as
   `ts/sdk/src/triwallet.ts`; the popup/redirect transport is web-only.
 
-## Not yet ported
+## Module parity with `sdk/ts`
 
-The TypeScript SDK also covers Confidential pool, MPC/FROST, storage, AI,
-contract deploy/call, and WebSocket subscriptions. Those are out of scope for
-this initial Dart surface — `SierpinskiClient.rpc(method, params)` reaches any
-node method directly.
+The Dart SDK mirrors the TypeScript SDK surface: wallet + PQ signing, typed
+RPC client (including WebSocket subscriptions), KYC, ML-KEM wrapping, TriWallet,
+Token/KV/Storage/AI/Contract clients, App Namespace (state + grant envelopes),
+Confidential pool wallet, legacy/PQ migration planners and journals, and the
+MPC/FROST suite (envelopes, client, backup kits, signer, WebAuthn PRF/passcode
+sealed shares).
+
+React-only helpers (`hooks.ts`, `triwallet-react.tsx`, `wallet-ui.tsx`) are not
+applicable to Dart. Browser-only WebAuthn PRF calls are exported on web builds
+via a conditional export and fail closed with `BACKEND_UNAVAILABLE` elsewhere.

@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.12.0
+
+### Added
+- **Feature parity with the TypeScript SDK** — ported remaining modules:
+  - `token` (`TokenClient`, `TokenInfo`), `kv` (`KvStore`), `storage`
+    (`StorageClient`), `ai` (`AiClient`), `contract` (`ContractClient`,
+    `extractWasmExports`, `abiFromWasmExports`, `parseContractAbi`,
+    `generateDartBindings`, `contractCodeHash`).
+  - `types`: escrow / multisig / confidential-pool types, `NodeEvent`, `Block`,
+    `Transaction`, `BalanceResult`.
+  - `client`: escrow/multisig/confidential wrappers, `getBalanceFull`, and
+    WebSocket event + escrow-event subscriptions (`web_socket_channel`).
+  - `app_state` + `app_grant`: `AppStateClient` (prepare/create/get/list/put/
+    grant/revoke/freeze/unfreeze/retire, session statements, `submitWithRetry`),
+    ML-KEM-768 app-grant sealing/opening and commitment.
+  - `confidential_wallet`: Keccak-256 note hashing, sparse Merkle tree, transfer/
+    shield/unshield witnesses, ML-KEM note envelopes, `ConfidentialWallet`
+    leaf sync / note sync / publish / prove.
+  - `legacy_migration` + `pq_migration`: v1→v2 and v2/v1→v3 planners, fee math,
+    journals.
+  - MPC suite: `mpc_types` (typed error vocabulary), `mpc_envelope` (binding
+    preimages/KATs), `mpc_client` (coordinator transport, sessions), `mpc_backup`
+    (mnemonic HKDF + AES-256-GCM share backups and kits), `wallet_frost`
+    (`MpcSigner`, device backend seam, `sealClientShare`), `mpc_webauthn` (PRF
+    and passcode key derivation; web PRF via `package:web`).
+  - `wallet_transaction`: `signTransactionWithMpc`, `signContractCallWithMpc`,
+    `signContractCallWithWallet`.
+- Added dependencies `web_socket_channel` and `pointycastle` (Keccak-256).
+
 ## 1.11.0
 
 ### Added

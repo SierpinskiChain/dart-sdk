@@ -689,3 +689,83 @@ class ContractClient {
 
   void disconnect() {}
 }
+
+// ── WASM export extraction (pure Dart; no WebAssembly API on the VM) ────────
+
+class WasmExportEntry {
+  final String name;
+  final String kind; // 'function' | 'memory' | 'table' | 'global'
+  const WasmExportEntry({required this.name, required this.kind});
+}
+
+int _readLebU32(List<int> b, List<int> cursor) {
+  var result = 0;
+  var shift = 0;
+  while (true) {
+    final byte = b[cursor[0]++];
+    result |= (byte & 0x7f) << shift;
+    if ((byte & 0x80) == 0) break;
+    shift += 7;
+  }
+  return result;
+}
+
+String _readName(List<int> b, List<int> cursor) {
+  final len = _readLebU32(b, cursor);
+  final start = cursor[0];
+  cursor[0] = start + len;
+  return utf8.decode(b.sublist(start, start + len), allowMalformed: true);
+}
+
+const List<String> _wasmExportKinds = ['function', 'table', 'memory', 'global'];
+
+/// Parse the WASM export section and return every exported entry.
+List<WasmExportEntry> extractWasmExports(Uint8List bytes) {
+  if (bytes.length < 8 ||
+      bytes[0] != 0x00 ||
+      bytes[1] != 0x61 ||
+      bytes[2] != 0x73 ||
+      bytes[3] != 0x6d) {
+    throw const FormatException('not a WebAssembly module');
+  }
+  var pos = 8;
+  final out = <WasmExportEntry>[];
+  while (pos < bytes.length) {
+    final sectionId = bytes[pos++];
+    final cursor = [pos];
+    final len = _readLebU32(bytes, cursor);
+    final sectionStart = cursor[0];
+    final sectionEnd = sectionStart + len;
+    if (sectionId == 7) {
+      final c = [sectionStart];
+      final count = _readLebU32(bytes, c);
+      for (var i = 0; i < count; i++) {
+        final name = _readName(bytes, c);
+        final kindIdx = bytes[c[0]++];
+        _readLebU32(bytes, c); // index
+        final kind = kindIdx < _wasmExportKinds.length
+            ? _wasmExportKinds[kindIdx]
+            : 'unknown';
+        out.add(WasmExportEntry(name: name, kind: kind));
+      }
+      return out;
+    }
+    pos = sectionEnd;
+  }
+  return out;
+}
+
+/// Infer an ABI from the exported functions of a WASM module.
+ContractAbi abiFromWasmExports(List<int> bytes) {
+  final methods = <AbiMethod>[
+    for (final entry in extractWasmExports(
+        bytes is Uint8List ? bytes : Uint8List.fromList(bytes)))
+      if (entry.kind == 'function')
+        AbiMethod(
+          name: entry.name,
+          mode: _inferMethod(entry.name).mode,
+          key: _inferMethod(entry.name).key,
+        ),
+  ];
+  return ContractAbi(methods: methods);
+}

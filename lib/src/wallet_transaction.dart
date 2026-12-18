@@ -224,3 +224,59 @@ Future<SignedContractCall> signContractCall(
     callerNonce: nonce,
   );
 }
+
+// ── MPC (threshold) signing ──────────────────────────────────────────────────
+
+/// Sign a transfer with an MPC signer (same [SignedTx] shape as single-key).
+Future<SignedTx> signTransactionWithMpc(
+  MpcSignerLike signer,
+  String from,
+  String to,
+  BigInt amount,
+  BigInt nonce,
+) =>
+    signer.signTransaction(from, to, amount, nonce);
+
+/// Sign a contract call with an MPC signer.
+Future<SignedContractCall> signContractCallWithMpc(
+  MpcSignerLike signer,
+  String contractSp,
+  String method,
+  String args,
+  int nonce,
+  Object chainId,
+) =>
+    signer.signContractCall(contractSp, method, args, nonce, chainId);
+
+/// Structural interface [MpcSigner] satisfies (avoids a circular import).
+abstract class MpcSignerLike {
+  Future<SignedTx> signTransaction(
+      String from, String to, BigInt amount, BigInt nonce);
+  Future<SignedContractCall> signContractCall(
+      String contractSp, String method, String args, int nonce, Object chainId);
+}
+
+/// Sign a contract call using a string signing function (e.g. TriWallet
+/// signMessage). The signFn receives the message string and returns a hex-encoded
+/// signature.
+Future<SignedContractCall> signContractCallWithWallet(
+  Future<String> Function(String message) signFn,
+  String pubkeyHex,
+  String contractSp,
+  String method,
+  String args,
+  int nonce,
+  Object chainId, {
+  int? timestampMs,
+}) async {
+  final ts = timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+  final msg = contractCallSigningMessage(contractSp, method, args, ts, nonce,
+      chainId is BigInt ? chainId : BigInt.parse('$chainId'));
+  final sigHex = await signFn(msg);
+  return SignedContractCall(
+    callerPubkey: pubkeyHex,
+    callerSignature: sigHex.startsWith('0x') ? sigHex.substring(2) : sigHex,
+    callerTsMs: ts,
+    callerNonce: nonce,
+  );
+}
