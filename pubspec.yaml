@@ -4,7 +4,6 @@ version: 1.12.0
 homepage: https://sierpinskichain.com
 repository: https://github.com/SierpinskiChain/dart-sdk
 issue_tracker: https://github.com/SierpinskiChain/dart-sdk/issues
-publish_to: none
 
 topics:
   - blockchain
