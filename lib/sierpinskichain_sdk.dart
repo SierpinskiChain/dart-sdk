@@ -33,6 +33,7 @@ export 'src/base58.dart';
 export 'src/bip39.dart';
 export 'src/bytes.dart';
 export 'src/client.dart';
+export 'src/confidential_wallet.dart';
 export 'src/contract.dart';
 export 'src/domain.dart';
 export 'src/kem_wrap.dart';
