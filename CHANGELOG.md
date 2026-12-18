@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.13.0
+
+### Added
+- **Fractal site hosting client** (`lib/src/site.dart`, exported from the
+  library) — mirror of `sdk/ts/src/site.ts`:
+  - `SiteClient` — `publish` / `renew` / `addDomain` / `removeDomain` / `retire` /
+    `get` (by name, id or derived address) / `list` / `resolveHost`.
+  - `buildManifest` / `uploadSite` / `uploadBlobs` — build the content-addressed
+    manifest from a file map and upload to the blob gateway.
+  - `Manifest`, `ManifestFile`, `SiteRecord`, `BuiltSite`, `SitePublishResult`,
+    `UploadStats` types; `contentTypeFor`, `hashBytes`, `sitePathFor`, `siteHost`,
+    `isValidSiteName` helpers.
+  - Derived v3 `.sp` site address: `siteAddressFromPrincipal(ownerU64, name)`,
+    `siteAddress(ownerAddress, name)`, `addressToPrincipal(address)`,
+    `isV3SpAddress` — matches the node's `SiteEngine.deriveSiteAddress`
+    (KAT: owner 7 / `myapp` →
+    `8H3uhhVFTgqe3Bkzhk3ivYhCY7PL6eBgUXuZz4cdbh6e.sp`).
+
 ## 1.12.0
 
 ### Added
