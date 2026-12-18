@@ -1,0 +1,15 @@
+# Changelog
+
+## 1.10.1
+
+- Initial Dart SDK release.
+- HD wallet (`HdWallet`): legacy 16-word + 17-word checksummed mnemonics and
+  BIP39 (12–24 words), SLIP-0010 derivation (m/44'/709'/0'/0'/i'), v1/v2/v3
+  `.sp` addresses.
+- Post-quantum signing: ML-DSA-65 key derivation from the Ed25519 HD key, hybrid
+  (Ed25519‖ML-DSA-65) and PQ-only envelopes, v3 transfer/contract preimages.
+- Typed JSON-RPC client (`SierpinskiClient`) with retry/fallback and bearer auth.
+- KYC helpers (`resolveKyc`, `normalizeKycLevel`, `meetsKyc`).
+- ML-KEM-768 secret wrapping (`wrapSecret`/`unwrapSecret`/`rewrapSecret`).
+- Byte-for-byte compatible with the TypeScript SDK and the Zig node
+  (cross-language known-answer tests in `test/`).
