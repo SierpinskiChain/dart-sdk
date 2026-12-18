@@ -1,0 +1,8 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  language:
+    strict-casts: false
+  errors:
+    # The client maps dynamic JSON; explicit casts are deliberate at the wire boundary.
+    avoid_dynamic_calls: ignore
