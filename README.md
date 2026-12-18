@@ -95,6 +95,39 @@ final envelope = await wrapSecret(kp.publicKey, secretBytes);
 final secret = await unwrapSecret(kp.secretKey, envelope);
 ```
 
+### TriWallet (dApp wallet connector)
+
+Connect a dApp to the TriWallet web wallet. On **web** a popup/redirect
+transport is built in; elsewhere (Flutter, VM) pass your own transport
+(WebView, deep link, …).
+
+```dart
+// Web: popup transport (exported only on web builds).
+final connector = createWebTriWalletConnector();
+final conn = await connector.connect(challenge: 'login-nonce');
+final addr = conn.accounts.first;               // v3 `.sp` address
+final sig = await connector.signMessage('hello'); // signature + pubkey (+ pq for v3)
+final send = await connector.sendTransaction(
+  TxParams(from: addr, to: 'ALfbrwqT2HAn.sp', amount: '1000'),
+);
+```
+
+The protocol layer is transport-agnostic and exported everywhere:
+
+```dart
+// Any platform: supply a transport that sends a DappRequest and returns its result.
+final connector = TriWalletConnector(
+  transport: (request) async {...},
+  origin: 'https://your-dapp.example',
+);
+```
+
+The web transport is wired to `https://triwallet.org/dapp/connect`; the redirect
+flow (`redirectConnect` / `redirectSignMessage` / `consumeWalletRedirect`) is
+available on web too. Parsing/normalization is the same as the TS SDK:
+`normalizeConnectResult`, `parseSignResult`, `parseSendResult`,
+`addressAliasMap`, `resolveConnectedAddress`, `parseRedirectResponse`.
+
 ## Parity notes
 
 - **Addresses**: v1 (15 chars), v2 (25), v3 (47, algorithm-tagged). A v3
@@ -105,6 +138,8 @@ final secret = await unwrapSecret(kp.secretKey, envelope);
 - **PQ derivation**: ML-DSA has no SLIP-0010 lattice path; the ML-DSA seed is
   HKDF-SHA256(ed25519 key, salt `sierpinski-pq-mldsa-v1`, info `mldsa65`).
 - **Wire format**: JSON-RPC 2.0 over HTTP at `<nodeUrl>/rpc`, bearer auth.
+- **TriWallet**: same protocol, result normalization and v1→v2 alias map as
+  `ts/sdk/src/triwallet.ts`; the popup/redirect transport is web-only.
 
 ## Not yet ported
 
