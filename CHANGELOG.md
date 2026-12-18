@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0
+
+### Added
+- Fractal custom-domain verification + wallet-signed writes (parity with TS
+  `site.ts`): `SiteClient.verifyDomain`, `SiteClient.dnsResolve`,
+  `SiteClient.prepare` (`sitePrepare`), and the `domainTxtRecord` helper.
+
 ## 1.13.0
 
 ### Added

@@ -461,6 +461,54 @@ class SiteClient {
     );
   }
 
+  /// Verify a pending custom domain's DNS TXT challenge (`siteDomainVerify`).
+  Future<SitePublishResult> verifyDomain({
+    required String domain,
+    String? address,
+  }) async {
+    final r = await client.rpc<Object?>('siteDomainVerify', {
+      ..._caller(address),
+      'domain': domain,
+    });
+    final m = r is Map ? r : const {};
+    return SitePublishResult(
+      status: '${m['status'] ?? ''}',
+      pending: m['pending'] == true,
+    );
+  }
+
+  /// DNS TXT records the node resolver sees for a name (`dnsResolve`).
+  Future<({String name, List<String> txt})> dnsResolve(String name) async {
+    final r = await client.rpc<Object?>('dnsResolve', {'name': name});
+    final m = r is Map ? r : const {};
+    final raw = m['txt'];
+    final txt = <String>[
+      if (raw is List)
+        for (final t in raw) '$t',
+    ];
+    return (name: '${m['name'] ?? name}', txt: txt);
+  }
+
+  /// Prepare a site write for wallet signing (`sitePrepare`): returns the op
+  /// hash, the `now` the op encodes, and the state-op preimage to sign.
+  Future<Map<String, dynamic>> prepare({
+    required String op,
+    required String address,
+    required int nonce,
+    int? now,
+    Map<String, Object?> extra = const {},
+  }) async {
+    final r = await client.rpc<Object?>('sitePrepare', {
+      ...extra,
+      'op': op,
+      'address': address,
+      'caller_principal': address,
+      'nonce': nonce,
+      if (now != null) 'now': now,
+    });
+    return r is Map ? Map<String, dynamic>.from(r) : <String, dynamic>{};
+  }
+
   /// Detach a custom domain.
   Future<SitePublishResult> removeDomain({
     required String domain,
@@ -595,6 +643,16 @@ String siteAddressFromPrincipal(BigInt owner, String name) {
 /// Derived v3 `.sp` address for a site from the owner's `.sp` address.
 String siteAddress(String ownerAddress, String name) =>
     siteAddressFromPrincipal(addressToPrincipal(ownerAddress), name);
+
+/// The DNS TXT record name/value a domain owner publishes to prove control.
+({String name, String type, String value}) domainTxtRecord(
+    String domain, String challengeHex) {
+  return (
+    name: '_fractal.$domain',
+    type: 'TXT',
+    value: 'fractal-verify=${challengeHex.toLowerCase()}',
+  );
+}
 
 /// Default public hostname for a site name.
 String siteHost(String name, {String suffix = 'spcapp.net'}) =>

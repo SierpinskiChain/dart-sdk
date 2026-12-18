@@ -36,6 +36,23 @@ class _FakeClient extends SierpinskiClient {
           'expires_at': '3',
           'status': 0,
         } as T;
+      case 'siteDomainVerify':
+        return <String, dynamic>{'status': 'ok', 'pending': true} as T;
+      case 'dnsResolve':
+        return <String, dynamic>{
+          'name': '_fractal.app.example.com',
+          'txt': ['fractal-verify=5a5a'],
+        } as T;
+      case 'sitePrepare':
+        return <String, dynamic>{
+          'op': 'sitePublish',
+          'principal': '7',
+          'op_type': 78,
+          'op_hash': 'ab' * 32,
+          'nonce': 9,
+          'now': 1700000000,
+          'preimage': 'spc-state-op-v1|1|78|ab|7|9',
+        } as T;
       case 'resolveSite':
         return <String, dynamic>{
           'found': true,
@@ -149,6 +166,42 @@ void main() {
       expect(r.siteId, '9');
       expect(r.address, _katAddress);
       expect(r.status, 0);
+    });
+  });
+
+  group('domain verification + prepare', () {
+    test('verifyDomain sends siteDomainVerify', () async {
+      final c = _FakeClient();
+      final r = await SiteClient(c, address: 'owner.sp')
+          .verifyDomain(domain: 'app.example.com');
+      expect(r.status, 'ok');
+      final call = c.calls.single;
+      expect(call['method'], 'siteDomainVerify');
+      expect((call['params'] as Map)['domain'], 'app.example.com');
+    });
+
+    test('dnsResolve returns the txt view', () async {
+      final c = _FakeClient();
+      final r = await SiteClient(c).dnsResolve('_fractal.app.example.com');
+      expect(r.txt, ['fractal-verify=5a5a']);
+      expect(r.name, '_fractal.app.example.com');
+    });
+
+    test('prepare returns the op hash/preimage', () async {
+      final c = _FakeClient();
+      final r = await SiteClient(c).prepare(
+          op: 'sitePublish', address: 'owner.sp', nonce: 9, now: 1700000000);
+      expect(r['op_hash'], 'ab' * 32);
+      expect(r['now'], 1700000000);
+      final call = c.calls.single;
+      expect(call['method'], 'sitePrepare');
+    });
+
+    test('domainTxtRecord builds the TXT name/value', () {
+      final t = domainTxtRecord('app.example.com', '5A5A');
+      expect(t.name, '_fractal.app.example.com');
+      expect(t.type, 'TXT');
+      expect(t.value, 'fractal-verify=5a5a');
     });
   });
 
