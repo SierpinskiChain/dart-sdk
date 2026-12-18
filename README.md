@@ -1,0 +1,102 @@
+# SierpinskiChain Dart SDK (`sierpinskichain_sdk`)
+
+Pure-Dart SDK for the Sierpinski network: HD wallet (legacy + BIP39 mnemonics),
+SLIP-0010 derivation, v1/v2/v3 `.sp` addresses, post-quantum (ML-DSA-65) hybrid
+signing, typed JSON-RPC client, KYC helpers and ML-KEM-768 secret wrapping.
+
+Byte-for-byte compatible with `sdk/ts` and the Zig node — the same mnemonics
+restore the same wallet, and the cross-language known-answer tests (v2/v3
+addresses, v3 transfer preimage, ML-DSA-65, ML-KEM-768, BIP39 seeds) pass.
+
+## Install
+
+```yaml
+dependencies:
+  sierpinskichain_sdk:
+    path: sdk/dart
+```
+
+Then `dart pub get`.
+
+## Quick start
+
+```dart
+import 'package:sierpinskichain_sdk/sierpinskichain_sdk.dart';
+
+Future<void> main() async {
+  // Create a v3 (post-quantum) wallet — BIP39 by default.
+  final wallet = HdWallet.generate();
+  print(wallet.mnemonic);              // 12 words
+  final address = await wallet.address(0); // 47-char v3 .sp address
+  print(address);
+
+  // Restore from a mnemonic (legacy 16/17-word or BIP39 12–24 words).
+  final restored = HdWallet.fromMnemonic(wallet.mnemonicWords)!;
+  assert(await restored.address(0) == address);
+}
+```
+
+### RPC client
+
+```dart
+final client = SierpinskiClient(
+  const SierpinskiClientConfig(
+    nodeUrl: 'https://rpc1.testnet.sierpinskichain.com',
+    authToken: '…',
+  ),
+);
+
+final info = await client.getNodeInfo();
+final balance = await client.getBalance('alice.sp'); // BigInt (micro-SPC)
+```
+
+### Sign and send a transfer
+
+```dart
+final wallet = HdWallet.fromMnemonic(words)!;
+final from = await wallet.address(0);
+final to = await wallet.address(1);
+
+// v3 wallets sign a hybrid Ed25519‖ML-DSA-65 envelope (sig_version 3, alg 4).
+final tx = await wallet.sign(0, to, BigInt.from(1000));
+final res = await client.sendTransaction(
+  from: tx.from, to: tx.to,
+  amount: tx.amount, nonce: tx.nonce,
+  signature: tx.signature, pubkey: tx.pubkey,
+  sigVersion: tx.sigVersion, alg: tx.alg,
+);
+print(res.txHash);
+```
+
+### KYC
+
+```dart
+final sbts = await client.getSbts('alice.sp');
+final info = await resolveKyc(client, 'alice.sp');
+```
+
+### ML-KEM-768 secret wrapping
+
+```dart
+final kp = generateKemKeyPair();
+final envelope = await wrapSecret(kp.publicKey, secretBytes);
+final secret = await unwrapSecret(kp.secretKey, envelope);
+```
+
+## Parity notes
+
+- **Addresses**: v1 (15 chars), v2 (25), v3 (47, algorithm-tagged). A v3
+  address commits to the hybrid Ed25519 ‖ ML-DSA-65 public key.
+- **Signing**: v3 uses a hybrid envelope (`sig_version` 3, `alg` 4); a v1/v2
+  wallet can still sign legacy (`signingBytes`) or v2 chain-bound
+  (`signingBytesV2` with `chainId`).
+- **PQ derivation**: ML-DSA has no SLIP-0010 lattice path; the ML-DSA seed is
+  HKDF-SHA256(ed25519 key, salt `sierpinski-pq-mldsa-v1`, info `mldsa65`).
+- **Wire format**: JSON-RPC 2.0 over HTTP at `<nodeUrl>/rpc`, bearer auth.
+
+## Not yet ported
+
+The TypeScript SDK also covers Confidential pool, MPC/FROST, storage, AI,
+contract deploy/call, and WebSocket subscriptions. Those are out of scope for
+this initial Dart surface — `SierpinskiClient.rpc(method, params)` reaches any
+node method directly.
