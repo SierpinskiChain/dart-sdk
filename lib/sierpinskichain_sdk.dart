@@ -40,6 +40,7 @@ export 'src/kem_wrap.dart';
 export 'src/kv.dart';
 export 'src/legacy_migration.dart';
 export 'src/kyc.dart';
+export 'src/mpc.dart';
 export 'src/pq_migration.dart' hide v3FullLen;
 export 'src/storage.dart';
 export 'src/token.dart';
