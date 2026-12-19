@@ -33,9 +33,9 @@ dependencies:
 import 'package:sierpinskichain_sdk/sierpinskichain_sdk.dart';
 
 Future<void> main() async {
-  // Create a v3 (post-quantum) wallet — BIP39 by default.
+  // Create a v3 (post-quantum) wallet — BIP39 24 words (256-bit) by default.
   final wallet = HdWallet.generate();
-  print(wallet.mnemonic);              // 12 words
+  print(wallet.mnemonic);              // 24 words (256-bit BIP39)
   final address = await wallet.address(0); // 47-char v3 .sp address
   print(address);
 

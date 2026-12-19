@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **New wallets are BIP39 24 words (256-bit)** — `HdWallet.generate()` /
+  `HdWallet.generateBip39()` now default to 32 bytes of entropy (24 words);
+  pass `entropyBytes: 16` for 12 words. Every valid BIP39 length still imports.
+
 ## 1.14.0
 
 ### Added
