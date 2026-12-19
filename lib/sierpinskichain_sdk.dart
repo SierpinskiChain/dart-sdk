@@ -35,6 +35,7 @@ export 'src/bytes.dart';
 export 'src/client.dart';
 export 'src/confidential_wallet.dart';
 export 'src/contract.dart';
+export 'src/delegates.dart';
 export 'src/domain.dart';
 export 'src/kem_wrap.dart';
 export 'src/kv.dart';

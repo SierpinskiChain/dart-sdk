@@ -7,6 +7,19 @@
   `HdWallet.generateBip39()` now default to 32 bytes of entropy (24 words);
   pass `entropyBytes: 16` for 12 words. Every valid BIP39 length still imports.
 
+## 1.15.0
+
+### Added — delegated contract-write sessions
+
+Parity with `sdk/ts/src/delegates.ts`:
+
+- `contractDelegateCallMessage(chainId, owner, contract, method, args, ts, nonce)`
+  — the `spc-contract-call-delegate-v1|…` preimage the delegate key signs.
+- `encodeDelegateGrantOp(...)` — the `caller_delegate_grant` op bytes.
+- `encodeDelegateRevokeOp(owner, grantId, pkHash: ...)` — revoke op bytes.
+- `deriveGrantId(owner, delegatePubkey, contract, method)`.
+- `delegatePubkeyHash(pk)` — BLAKE3-256 of the delegate public key.
+
 ## 1.14.0
 
 ### Added
