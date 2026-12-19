@@ -119,7 +119,10 @@ BigInt deriveGrantId(
 }
 
 Uint8List _u64le(BigInt value) {
-  var x = value & BigInt.from(0xFFFFFFFFFFFFFFFF);
+  // Build the 64-bit mask from a shift so the literal is JS-safe (a hex
+  // literal >2^53 fails `dart compile js`).
+  final mask = (BigInt.one << 64) - BigInt.one;
+  var x = value & mask;
   final out = Uint8List(8);
   for (var i = 0; i < 8; i++) {
     out[i] = (x & BigInt.from(0xff)).toInt();
