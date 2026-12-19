@@ -77,7 +77,7 @@ class HdWallet {
 
   // ── Factories ─────────────────────────────────────────────────────────────
 
-  /// Create a new wallet (defaults to BIP39, 12 words, v3 addresses).
+  /// Create a new wallet: BIP39, **24 words (256-bit)** entropy, v3 addresses.
   static HdWallet generate({int version = 3}) =>
       generateBip39(version: version);
 
@@ -85,10 +85,11 @@ class HdWallet {
   static HdWallet generateLegacy({int version = 3}) =>
       HdWallet._(generateEntropy(), version, SeedFormat.legacySpV1, '');
 
-  /// Create a new BIP39 wallet (12 words / 128-bit by default).
+  /// Create a new BIP39 wallet: **24 words (256-bit)** by default.
+  /// `entropyBytes: 16` gives the 12-word (128-bit) option.
   static HdWallet generateBip39({
     int version = 3,
-    int entropyBytes = 16,
+    int entropyBytes = 32,
     String passphrase = '',
   }) {
     final entropy = _randomBytes(entropyBytes);
