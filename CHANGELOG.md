@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.0
+
+### Added
+- `rpcBatch(requests)` — batch many RPC calls into one round-trip (named
+  `rpcBatch` method; works through the Fractal `/api/rpc` edge). Each item is
+  `{result}` or `{error}`; the batch throws only on transport failure.
+
 ## 1.15.0
 
 ### Changed

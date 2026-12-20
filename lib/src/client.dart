@@ -397,6 +397,34 @@ class SierpinskiClient {
   Future<T> rpc<T>(String method, [Object? params]) =>
       _rpc<T>(method, _withDefaultCallerPrincipal(params));
 
+  /// Batch many RPC calls into one round-trip via the named `rpcBatch` method
+  /// (works through the Fractal `/api/rpc` edge, which allows objects only).
+  /// Each item is `{result: …}` or `{error: {code, message}}`; the batch
+  /// itself throws only if the transport fails.
+  Future<List<Map<String, dynamic>>> rpcBatch(
+    List<Map<String, dynamic>> requests,
+  ) async {
+    final res = await _rpc<Map<String, dynamic>>('rpcBatch', {
+      'requests': [
+        for (var i = 0; i < requests.length; i++)
+          {
+            'method': requests[i]['method'],
+            'params': _withDefaultCallerPrincipal(requests[i]['params']),
+            'id': i + 1,
+          },
+      ],
+    });
+    final items = (res['results'] as List?) ?? const [];
+    return [
+      for (final item in items)
+        if (item is Map)
+          (item.containsKey('error')
+              ? {'error': item['error']}
+              : {'result': item['result']})
+            .cast<String, dynamic>(),
+    ];
+  }
+
   /// Chain id as `spr:chain-<n>`.
   Future<String> chainId() async {
     final res = await _rpc('chainId', {'caller_principal': 0});
