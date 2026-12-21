@@ -397,11 +397,32 @@ class SierpinskiClient {
   Future<T> rpc<T>(String method, [Object? params]) =>
       _rpc<T>(method, _withDefaultCallerPrincipal(params));
 
+  /// Max requests per `rpcBatch` POST. The node caps a batch at 1000 items
+  /// and its response buffer at 128 KiB; 100 stays comfortably inside both.
+  static const int _maxBatchCalls = 100;
+
   /// Batch many RPC calls into one round-trip via the named `rpcBatch` method
   /// (works through the Fractal `/api/rpc` edge, which allows objects only).
   /// Each item is `{result: …}` or `{error: {code, message}}`; the batch
-  /// itself throws only if the transport fails.
+  /// itself throws only if the transport fails. Requests longer than the
+  /// per-batch cap are split across several `rpcBatch` calls; results still
+  /// line up 1:1 with [requests].
   Future<List<Map<String, dynamic>>> rpcBatch(
+    List<Map<String, dynamic>> requests,
+  ) async {
+    if (requests.isEmpty) return const [];
+    final out = <Map<String, dynamic>>[];
+    for (var start = 0; start < requests.length; start += _maxBatchCalls) {
+      final end = (start + _maxBatchCalls) > requests.length
+          ? requests.length
+          : start + _maxBatchCalls;
+      final slice = requests.sublist(start, end);
+      out.addAll(await _rpcBatchOnce(slice));
+    }
+    return out;
+  }
+
+  Future<List<Map<String, dynamic>>> _rpcBatchOnce(
     List<Map<String, dynamic>> requests,
   ) async {
     final res = await _rpc<Map<String, dynamic>>('rpcBatch', {
@@ -414,14 +435,48 @@ class SierpinskiClient {
           },
       ],
     });
-    final items = (res['results'] as List?) ?? const [];
+
+    final items = res['results'];
+    if (items is! List) {
+      // The handler answers `{"accepted":false,"error":…}` for a malformed
+      // batch rather than a JSON-RPC error object.
+      final err = res['error'];
+      final message = err is String
+          ? err
+          : (err is Map
+              ? '${err['message'] ?? 'rpcBatch failed'}'
+              : 'rpcBatch failed');
+      return [
+        for (final _ in requests)
+          {
+            'error': {'code': -32600, 'message': message},
+          },
+      ];
+    }
+
+    // Align by `id`: the node answers in order, but a dropped slot must not
+    // shift the rest of the batch onto the wrong requests.
+    final byId = <int, Map<String, dynamic>>{};
+    for (final item in items) {
+      if (item is Map) {
+        final m = Map<String, dynamic>.from(item);
+        final id = int.tryParse('${m['id']}');
+        if (id != null) byId[id] = m;
+      }
+    }
     return [
-      for (final item in items)
-        if (item is Map)
-          (item.containsKey('error')
-              ? {'error': item['error']}
-              : {'result': item['result']})
-            .cast<String, dynamic>(),
+      for (var i = 0; i < requests.length; i++)
+        if (byId[i + 1] == null)
+          {
+            'error': {
+              'code': -32603,
+              'message': 'missing batch item in rpcBatch response',
+            },
+          }
+        else if (byId[i + 1]!.containsKey('error'))
+          {'error': byId[i + 1]!['error']}
+        else
+          {'result': byId[i + 1]!['result']},
     ];
   }
 

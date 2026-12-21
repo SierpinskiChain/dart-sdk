@@ -182,4 +182,125 @@ void main() {
       expect(meetsKyc(KycLevel.basic, KycLevel.standard), isFalse);
     });
   });
+
+  group('rpcBatch', () {
+    test('sends one rpcBatch POST and unwraps per-item results/errors',
+        () async {
+      final posts = <Map<String, dynamic>>[];
+      final mock = MockClient((req) async {
+        final m = jsonDecode(req.body) as Map<String, dynamic>;
+        posts.add(m);
+        return http.Response(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': m['id'],
+            'result': {
+              'results': [
+                {
+                  'jsonrpc': '2.0',
+                  'id': 1,
+                  'result': {'height': 42}
+                },
+                {
+                  'jsonrpc': '2.0',
+                  'id': 2,
+                  'error': {'code': -32601, 'message': 'Method not found'}
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      });
+      final client = SierpinskiClient(
+        const SierpinskiClientConfig(nodeUrl: 'http://localhost'),
+        httpClient: mock,
+      );
+      final out = await client.rpcBatch([
+        {'method': 'getNodeInfo', 'params': <String, dynamic>{}},
+        {'method': 'noSuch', 'params': <String, dynamic>{}},
+      ]);
+      expect(posts.length, 1);
+      expect(posts.first['method'], 'rpcBatch');
+      final reqs = (posts.first['params'] as Map)['requests'] as List;
+      expect(reqs.map((r) => r['method']).toList(), ['getNodeInfo', 'noSuch']);
+      expect((reqs[0]['params'] as Map)['caller_principal'], 0);
+      expect(out[0]['result'], {'height': 42});
+      expect((out[1]['error'] as Map)['code'], -32601);
+    });
+
+    test('splits requests past the per-call cap and aligns by id', () async {
+      var posts = 0;
+      final mock = MockClient((req) async {
+        posts += 1;
+        final m = jsonDecode(req.body) as Map<String, dynamic>;
+        final reqs = (m['params'] as Map)['requests'] as List;
+        return http.Response(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': m['id'],
+            'result': {
+              'results': [
+                for (final r in reqs)
+                  {
+                    'jsonrpc': '2.0',
+                    'id': r['id'],
+                    'result': {'height': r['params']['height']},
+                  },
+              ],
+            },
+          }),
+          200,
+        );
+      });
+      final client = SierpinskiClient(
+        const SierpinskiClientConfig(nodeUrl: 'http://localhost'),
+        httpClient: mock,
+      );
+      final out = await client.rpcBatch([
+        for (var i = 1; i <= 150; i++)
+          {
+            'method': 'getBlock',
+            'params': {'height': i},
+          },
+      ]);
+      expect(posts, 2);
+      expect(out.length, 150);
+      expect((out.first['result'] as Map)['height'], 1);
+      expect((out.last['result'] as Map)['height'], 150);
+    });
+
+    test('turns a batch-level error into per-item errors', () async {
+      final mock = MockClient((req) async {
+        final m = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'id': m['id'],
+            'result': {
+              'accepted': false,
+              'error': 'batch too large (max 1000)',
+            },
+          }),
+          200,
+        );
+      });
+      final client = SierpinskiClient(
+        const SierpinskiClientConfig(nodeUrl: 'http://localhost'),
+        httpClient: mock,
+      );
+      final out = await client.rpcBatch([
+        {
+          'method': 'getBlock',
+          'params': {'height': 1}
+        },
+        {
+          'method': 'getBlock',
+          'params': {'height': 2}
+        },
+      ]);
+      expect(out.length, 2);
+      expect((out[0]['error'] as Map)['message'], 'batch too large (max 1000)');
+    });
+  });
 }

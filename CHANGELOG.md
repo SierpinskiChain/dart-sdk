@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.0
+
+### Changed
+- `rpcBatch(requests)` hardened to match the TS SDK:
+  - requests past the node's per-batch cap (100) are split across several
+    `rpcBatch` calls and results still line up 1:1 with the input;
+  - results are aligned by `id`, so a dropped slot yields a per-item error
+    instead of shifting later results;
+  - the handler's batch-level `{"accepted":false,"error":"…"}` answer becomes
+    a per-item `{error}` for every request.
+
 ## 1.16.0
 
 ### Added
