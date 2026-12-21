@@ -14,7 +14,7 @@ From [pub.dev](https://pub.dev/packages/sierpinskichain_sdk):
 
 ```yaml
 dependencies:
-  sierpinskichain_sdk: ^1.15.0
+  sierpinskichain_sdk: ^1.17.0
 ```
 
 Then `dart pub get`.
