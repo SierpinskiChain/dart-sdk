@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.20.0
 
 ### Added — storage delegate helpers (docs/delegated-contract-write-session.md §5.9)
 
