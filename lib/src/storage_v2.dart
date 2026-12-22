@@ -810,6 +810,30 @@ class StorageV2Client {
     );
   }
 
+  /// Pin an object via `storagePin` (a pinned object is never GC-eligible).
+  Future<({String id, bool pinned})> pin(String id) =>
+      _setPin('storagePin', id);
+
+  /// Unpin an object via `storageUnpin` (it becomes GC-eligible again).
+  Future<({String id, bool pinned})> unpin(String id) =>
+      _setPin('storageUnpin', id);
+
+  Future<({String id, bool pinned})> _setPin(
+      String method, String id) async {
+    final Map<String, dynamic> raw;
+    try {
+      raw = _map(await _sdk.rpc<Object?>(method, {'id': id}));
+    } catch (error) {
+      throw mapStorageError(error);
+    }
+    return (
+      id: raw['id'] is String && (raw['id'] as String).isNotEmpty
+          ? raw['id'] as String
+          : id,
+      pinned: raw['pinned'] == true,
+    );
+  }
+
   /// Caller's quota via `storageQuota`.
   Future<StorageV2Quota> quota() async {
     final Map<String, dynamic> raw;
