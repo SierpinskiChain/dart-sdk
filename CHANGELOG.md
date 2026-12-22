@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added — storage delegate helpers (docs/delegated-contract-write-session.md §5.9)
+
+- `storageDelegateScope` (`"storage"`), `storageDelegateCallMessage`,
+  `storageDelegateArgsPut`, `storageDelegateArgsDelete`,
+  `storageShardsDigestHex` — byte-for-byte parity with the node
+  (`state_op_proof.storageDelegatePreimage` / `storageDelegateArgs*`) and the
+  TypeScript SDK, so a delegate key can sign `storagePut`/`storageDelete`.
+
 ## 1.19.0
 
 ### Added — `StorageV2Client.pin` / `unpin`
