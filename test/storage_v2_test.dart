@@ -17,14 +17,16 @@ import 'package:test/test.dart';
 Map<String, dynamic> _loadVectors() {
   final bundled = File('test/storage_v2_vectors.json');
   final monorepo = File('../../zig/src/core/storage_v2_vectors.json');
-  String? bundledText = bundled.existsSync() ? bundled.readAsStringSync() : null;
+  String? bundledText =
+      bundled.existsSync() ? bundled.readAsStringSync() : null;
   String? monoText = monorepo.existsSync() ? monorepo.readAsStringSync() : null;
   if (bundledText != null && monoText != null && bundledText != monoText) {
     throw StateError(
         'storage-v2 vectors drift: sdk/dart/test/storage_v2_vectors.json != zig/src/core/storage_v2_vectors.json');
   }
   final text = bundledText ?? monoText;
-  if (text == null) throw StateError('storage-v2 vectors not found (bundled or monorepo)');
+  if (text == null)
+    throw StateError('storage-v2 vectors not found (bundled or monorepo)');
   return jsonDecode(text) as Map<String, dynamic>;
 }
 
