@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0
+
+### Added — `StorageV2Client.pin` / `unpin`
+
+- `pin(id)` → `({String id, bool pinned})` via `storagePin`; `unpin(id)` via
+  `storageUnpin` — parity with the TypeScript SDK.
+
 ## 1.18.0
 
 ### Added — Storage v2

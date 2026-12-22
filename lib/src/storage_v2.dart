@@ -818,8 +818,7 @@ class StorageV2Client {
   Future<({String id, bool pinned})> unpin(String id) =>
       _setPin('storageUnpin', id);
 
-  Future<({String id, bool pinned})> _setPin(
-      String method, String id) async {
+  Future<({String id, bool pinned})> _setPin(String method, String id) async {
     final Map<String, dynamic> raw;
     try {
       raw = _map(await _sdk.rpc<Object?>(method, {'id': id}));
