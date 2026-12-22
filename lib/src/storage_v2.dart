@@ -31,11 +31,16 @@ class PlacementNode {
   final int id;
   final int capacity;
 
-  const PlacementNode({required this.id, required this.capacity});
+  /// Pyramid set label for set-spread placement. Omitted/0 → the node is its
+  /// own set (historical top-k behaviour).
+  final int? set;
+
+  const PlacementNode({required this.id, required this.capacity, this.set});
 
   factory PlacementNode.fromJson(Map<String, dynamic> m) => PlacementNode(
         id: _toInt(m['id']),
         capacity: _toInt(m['capacity']),
+        set: m['set'] == null ? null : _toInt(m['set']),
       );
 }
 
@@ -53,7 +58,7 @@ List<int> placementFor(String keyHex, List<PlacementNode> nodes, int k) {
   }
   if (totalCapacity <= 0) return const [];
 
-  final scored = <({int id, int score})>[];
+  final scored = <({int id, int score, int set})>[];
   for (final node in nodes) {
     final preimage = utf8.encode('$_hrwDomain|$keyHex|${node.id}');
     final digest = blake3(Uint8List.fromList(preimage));
@@ -67,13 +72,36 @@ List<int> placementFor(String keyHex, List<PlacementNode> nodes, int k) {
     final u = (h + 0.5) / _twoPow64;
     final w = node.capacity / totalCapacity;
     final score = (w / -math.log(u) * 1e9).round();
-    scored.add((id: node.id, score: score));
+    final set = (node.set != null && node.set != 0) ? node.set! : node.id;
+    scored.add((id: node.id, score: score, set: set));
   }
   scored.sort((a, b) {
     if (b.score != a.score) return b.score.compareTo(a.score);
     return a.id.compareTo(b.id);
   });
-  return scored.take(k).map((s) => s.id).toList();
+
+  // Set-spread: pass 1 takes one holder per distinct set (best score first);
+  // pass 2 fills any remaining slots from the rest (distinct nodes) by score.
+  // Unlabelled providers (set = own id) are each their own set → plain top-k.
+  final want = k < scored.length ? k : scored.length;
+  final chosen = <int>[];
+  final usedSets = <int>{};
+  for (final s in scored) {
+    if (chosen.length >= want) break;
+    if (usedSets.contains(s.set)) continue;
+    usedSets.add(s.set);
+    chosen.add(s.id);
+  }
+  if (chosen.length < want) {
+    final chosenSet = chosen.toSet();
+    for (final s in scored) {
+      if (chosen.length >= want) break;
+      if (chosenSet.contains(s.id)) continue;
+      chosenSet.add(s.id);
+      chosen.add(s.id);
+    }
+  }
+  return chosen;
 }
 
 /// Shard id for shard [index] of [objectIdHex].

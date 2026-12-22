@@ -46,7 +46,13 @@ void main() {
   group('placementFor (shared vectors)', () {
     final placement = _vectors['placement'] as Map<String, dynamic>;
 
-    for (final group in ['uniform4', 'weighted', 'k1']) {
+    for (final group in [
+      'uniform4',
+      'weighted',
+      'k1',
+      'setSpread',
+      'singleSetFallback'
+    ]) {
       test('$group vectors match', () {
         final list = (placement[group] as List).cast<Map<String, dynamic>>();
         for (final v in list) {
