@@ -45,6 +45,7 @@ export 'src/kyc.dart';
 export 'src/mpc.dart';
 export 'src/pq_migration.dart' hide v3FullLen;
 export 'src/storage.dart';
+export 'src/storage_v2.dart';
 export 'src/token.dart';
 export 'src/types.dart';
 export 'src/triwallet.dart';
