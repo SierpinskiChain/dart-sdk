@@ -70,6 +70,53 @@ void main() {
       expect(_u64At(op, 40), BigInt.parse('19876543210'));
     });
   });
+
+  group('storage delegate scope', () {
+    test('storage preimage matches the node spc-storage-delegate-v1 string',
+        () {
+      final msg = storageDelegateCallMessage(
+          7, _owner, 'storagePut', 'put|id|1|0|0|o|d', 1700000000000, 5);
+      expect(utf8.decode(msg),
+          'spc-storage-delegate-v1|7|$_owner|storagePut|put|id|1|0|0|o|d|1700000000000|5');
+    });
+
+    test('scope sentinel is the literal "storage"', () {
+      expect(storageDelegateScope, 'storage');
+    });
+
+    test('storagePut args are canonical and change with the payload', () {
+      final id = List.filled(64, 'a').join();
+      final a1 = storageDelegateArgsPut(
+          idHex: id,
+          k: 1,
+          p: 0,
+          pinned: false,
+          owner: _owner,
+          shards: [
+            [104, 105]
+          ]);
+      expect(
+          a1,
+          'put|$id|1|0|0|$_owner|${storageShardsDigestHex([
+                [104, 105]
+              ])}');
+      final a2 = storageDelegateArgsPut(
+          idHex: id,
+          k: 1,
+          p: 0,
+          pinned: true,
+          owner: _owner,
+          shards: [
+            [104, 105]
+          ]);
+      expect(a2, isNot(a1));
+    });
+
+    test('storageDelete args are canonical', () {
+      final id = List.filled(64, 'b').join();
+      expect(storageDelegateArgsDelete(id), 'del|$id');
+    });
+  });
 }
 
 Uint8List _le(BigInt value) {

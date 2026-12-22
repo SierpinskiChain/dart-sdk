@@ -35,6 +35,64 @@ List<int> contractDelegateCallMessage(
       'spc-contract-call-delegate-v1|$chainId|$owner|$contract|$method|$args|$timestampMs|$nonce',
     );
 
+// ── Storage delegate scope (docs/delegated-contract-write-session.md §5.9) ──
+// A storage grant (contract_sp = "storage") lets a delegate key sign the
+// Storage v2 write RPCs (storagePut / storageDelete). Mirrors the TS SDK and
+// `state_op_proof.storageDelegatePreimage` / `storageDelegateArgs*` on the node.
+
+/// Reserved `contract_sp` scope a storage delegate grant is keyed by (not a `.sp` address).
+const String storageDelegateScope = 'storage';
+
+/// `spc-storage-delegate-v1|<chain_id>|<owner_sp>|<method>|<args>|<ts_ms>|<nonce>`
+List<int> storageDelegateCallMessage(
+  Object chainId,
+  String owner,
+  String method,
+  String args,
+  int timestampMs,
+  int nonce,
+) =>
+    utf8.encode(
+      'spc-storage-delegate-v1|$chainId|$owner|$method|$args|$timestampMs|$nonce',
+    );
+
+/// BLAKE3 over the decoded shard bytes in index order → lowercase hex — mirrors
+/// `state_op_proof.storageShardsDigestHex` (4-byte LE count, then each shard's
+/// 4-byte LE length + bytes).
+String storageShardsDigestHex(List<List<int>> shards) {
+  final b = BytesBuilder(copy: false);
+  final countLe = ByteData(4)..setUint32(0, shards.length, Endian.little);
+  b.add(countLe.buffer.asUint8List());
+  for (final s in shards) {
+    final lenLe = ByteData(4)..setUint32(0, s.length, Endian.little);
+    b.add(lenLe.buffer.asUint8List());
+    b.add(s);
+  }
+  final d = blake3(b.toBytes());
+  final sb = StringBuffer();
+  for (final x in d) {
+    sb.write(x.toRadixString(16).padLeft(2, '0'));
+  }
+  return sb.toString();
+}
+
+/// Canonical args for a delegated `storagePut`:
+/// `put|<id_hex>|<k>|<p>|<pin 0|1>|<owner>|<blake3(shards) hex>`.
+String storageDelegateArgsPut({
+  required String idHex,
+  required int k,
+  required int p,
+  required bool pinned,
+  required String owner,
+  required List<List<int>> shards,
+}) {
+  final digest = storageShardsDigestHex(shards);
+  return 'put|$idHex|$k|$p|${pinned ? 1 : 0}|$owner|$digest';
+}
+
+/// Canonical args for a delegated `storageDelete`: `del|<id_hex>`.
+String storageDelegateArgsDelete(String idHex) => 'del|$idHex';
+
 /// Encode the `caller_delegate_grant` op_data:
 ///   [owner:8 LE][pk_hash:32][alg:1][con_len:1][con][meth_len:1][meth]
 ///   [expiry:8 LE][max_uses:8 LE][grant_nonce:8 LE]
