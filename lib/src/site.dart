@@ -654,8 +654,22 @@ String siteAddress(String ownerAddress, String name) =>
   );
 }
 
+/// The site host suffix on the public chain (mainnet): `spcapp.net`.
+const String siteHostSuffixMainnet = 'spcapp.net';
+
+/// The site host suffix on the public test network (chain id 2): `spcapp.dev`.
+const String siteHostSuffixTestnet = 'spcapp.dev';
+
+/// The site host suffix for a chain id — mirrors `SiteEngine.hostSuffixForChain`
+/// on the node: the test network (chain id 2) uses `spcapp.dev`, everything else
+/// (mainnet = 1, devnet, permissioned) uses `spcapp.net`.
+String siteHostSuffixForChain(Object chainId) =>
+    (chainId is BigInt ? chainId == BigInt.from(2) : chainId == 2)
+        ? siteHostSuffixTestnet
+        : siteHostSuffixMainnet;
+
 /// Default public hostname for a site name.
-String siteHost(String name, {String suffix = 'spcapp.net'}) =>
+String siteHost(String name, {String suffix = siteHostSuffixMainnet}) =>
     'https://$name.$suffix';
 
 /// Validate a DNS-label site name: `[a-z0-9-]{1,63}`, no leading/trailing hyphen.

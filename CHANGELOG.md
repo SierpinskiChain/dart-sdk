@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.21.0
+
+### Added — per-network site host suffix
+
+- `siteHostSuffixMainnet` (`spcapp.net`), `siteHostSuffixTestnet`
+  (`spcapp.dev`) and `siteHostSuffixForChain(chainId)` — mirrors
+  `SiteEngine.hostSuffixForChain` on the node (testnet chain id 2 →
+  `spcapp.dev`, else `spcapp.net`).
+
 ## 1.20.0
 
 ### Added — storage delegate helpers (docs/delegated-contract-write-session.md §5.9)

@@ -130,6 +130,13 @@ void main() {
       expect(isValidSiteName('my-app-2'), isTrue);
       expect(isValidSiteName('-bad'), isFalse);
       expect(siteHost('myapp'), 'https://myapp.spcapp.net');
+      // host suffix follows the chain: testnet (2) spcapp.dev, else spcapp.net
+      expect(siteHostSuffixForChain(2), 'spcapp.dev');
+      expect(siteHostSuffixForChain(BigInt.from(2)), 'spcapp.dev');
+      expect(siteHostSuffixForChain(1), 'spcapp.net');
+      expect(siteHostSuffixForChain(3), 'spcapp.net');
+      expect(siteHost('myapp', suffix: siteHostSuffixForChain(2)),
+          'https://myapp.spcapp.dev');
     });
   });
 
