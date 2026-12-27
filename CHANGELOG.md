@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.22.0
+
+### Fixed — RPC URL normalization
+
+- `SierpinskiClientConfig.nodeUrl` is normalised: a trailing `/` and a trailing
+  `/rpc` are stripped, so an old-style endpoint (`https://host/rpc`) no longer
+  yields `…/rpc/rpc` (404). The client appends `/rpc` itself, and the derived
+  `/ws` URL uses the normalised base too.
+- `ContractClient` derives its default `/ws` URL from the normalised base.
+- Docs: examples now use the single public front
+  `https://rpc.testnet.sierpinskichain.com` (base URL); the retired
+  `rpc1.testnet` host is gone.
+
 ## 1.21.0
 
 ### Added — per-network site host suffix

@@ -511,7 +511,7 @@ class ContractClient {
       {String? wsUrl, String? contractEventTopic})
       : _sdk = SierpinskiClient(config),
         wsUrl = wsUrl ??
-            '${config.nodeUrl.replaceFirst(RegExp(r'^http'), 'ws')}/ws',
+            '${config.nodeUrl.replaceFirst(RegExp(r'^http'), 'ws').replaceFirst(RegExp(r'/rpc/?$'), '')}/ws',
         contractEventTopic = contractEventTopic ?? 'contract_events';
 
   /// The underlying RPC client.

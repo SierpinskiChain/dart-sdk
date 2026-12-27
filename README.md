@@ -50,7 +50,7 @@ Future<void> main() async {
 ```dart
 final client = SierpinskiClient(
   const SierpinskiClientConfig(
-    nodeUrl: 'https://rpc1.testnet.sierpinskichain.com',
+    nodeUrl: 'https://rpc.testnet.sierpinskichain.com',
     authToken: '…',
   ),
 );

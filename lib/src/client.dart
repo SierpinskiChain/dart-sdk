@@ -230,14 +230,26 @@ class SierpinskiClient {
   SierpinskiClient(this._cfg, {http.Client? httpClient})
       : _http = httpClient ?? http.Client(),
         _rpcUrls = [
-          _trimSlash(_cfg.nodeUrl),
-          ..._cfg.fallbackNodeUrls
-              .map(_trimSlash)
-              .where((u) => u.isNotEmpty && u != _trimSlash(_cfg.nodeUrl)),
+          _normalizeNodeUrl(_cfg.nodeUrl),
+          ..._cfg.fallbackNodeUrls.map(_normalizeNodeUrl).where(
+              (u) => u.isNotEmpty && u != _normalizeNodeUrl(_cfg.nodeUrl)),
         ];
 
-  static String _trimSlash(String u) =>
-      u.endsWith('/') ? u.substring(0, u.length - 1) : u;
+  /// Normalize an RPC node URL to the base form the client appends `/rpc` to.
+  ///
+  /// Callers historically passed either the host (`https://rpc.testnet…`) or
+  /// the endpoint (`https://rpc.testnet…/rpc`). The client posts to
+  /// `$nodeUrl/rpc`, so a trailing `/rpc` would become `/rpc/rpc` (404).
+  static String _normalizeNodeUrl(String u) {
+    var out = u.trim();
+    while (out.endsWith('/')) {
+      out = out.substring(0, out.length - 1);
+    }
+    if (out.toLowerCase().endsWith('/rpc')) {
+      out = out.substring(0, out.length - 4);
+    }
+    return out;
+  }
 
   // ── HTTP RPC ─────────────────────────────────────────────────────────────
 
@@ -569,7 +581,7 @@ class SierpinskiClient {
     if (cfg != null && cfg.isNotEmpty) {
       return cfg;
     }
-    return '${_cfg.nodeUrl.replaceFirst(RegExp('^http'), 'ws').replaceAll(RegExp(r'/+$'), '')}/ws';
+    return '${_normalizeNodeUrl(_cfg.nodeUrl).replaceFirst(RegExp('^http'), 'ws')}/ws';
   }
 
   // ── WebSocket event stream ───────────────────────────────────────────────

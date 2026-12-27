@@ -43,6 +43,36 @@ void main() {
       expect(info.blockHeight, 42);
     });
 
+    test('a trailing /rpc in nodeUrl does not double to /rpc/rpc', () async {
+      late Uri captured;
+      final mock = MockClient((req) async {
+        captured = req.url;
+        final m = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'result': {
+              'node_id': 'abc123',
+              'version': '1.22.0',
+              'height': 42,
+              'peer_count': 3,
+              'chain_id': 2
+            },
+            'id': m['id'],
+          }),
+          200,
+        );
+      });
+      final client = SierpinskiClient(
+        const SierpinskiClientConfig(
+            nodeUrl: 'https://rpc.testnet.sierpinskichain.com/rpc'),
+        httpClient: mock,
+      );
+      await client.getNodeInfo();
+      expect(
+          captured.toString(), 'https://rpc.testnet.sierpinskichain.com/rpc');
+    });
+
     test('getBalance parses a bigint from the wire', () async {
       final mock = MockClient((req) async {
         final m = jsonDecode(req.body) as Map<String, dynamic>;
