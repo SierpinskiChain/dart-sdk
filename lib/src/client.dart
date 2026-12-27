@@ -42,7 +42,7 @@ class RpcNetworkError implements Exception {
 
 /// Configuration for [SierpinskiClient].
 class SierpinskiClientConfig {
-  /// Node RPC URL, e.g. `https://rpc1.testnet.sierpinskichain.com`.
+  /// Node RPC URL, e.g. `https://rpc.testnet.sierpinskichain.com`.
   final String nodeUrl;
 
   /// Fallback RPC URLs tried after the primary for retryable failures.
