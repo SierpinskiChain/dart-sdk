@@ -43,6 +43,71 @@ void main() {
       expect(info.blockHeight, 42);
     });
 
+    test('getPeers parses the live peer table and healthy/active flags',
+        () async {
+      late Map<String, dynamic> body;
+      final mock = MockClient((req) async {
+        body = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'result': [
+              {
+                'id': 1,
+                'host': '134.209.97.229',
+                'port': 40508,
+                'status': 'connected',
+                'connected': true,
+                'healthy': true,
+                'active': true,
+                'tip': 10,
+              },
+              {
+                'id': 5,
+                'host': '139.59.122.4',
+                'port': 40526,
+                'status': 'connected',
+                'connected': false,
+                'healthy': true,
+                'active': true,
+                'tip': 10,
+              },
+              // An older node predating healthy/active: fall back to connected.
+              {
+                'id': 7,
+                'host': '157.245.59.178',
+                'port': 40534,
+                'status': 'disconnected',
+                'connected': false,
+                'tip': 0,
+              },
+            ],
+            'id': body['id'],
+          }),
+          200,
+        );
+      });
+      final client = SierpinskiClient(
+        const SierpinskiClientConfig(nodeUrl: 'http://localhost:40410'),
+        httpClient: mock,
+      );
+
+      final peers = await client.getPeers();
+      expect(body['method'], 'getPeers');
+      expect(peers, hasLength(3));
+      expect(peers[0].id, 1);
+      expect(peers[0].host, '134.209.97.229');
+      expect(peers[0].connected, isTrue);
+      expect(peers[0].healthy, isTrue);
+      expect(peers[0].active, isTrue);
+      // A healthy leaf node with no socket to this root node.
+      expect(peers[1].connected, isFalse);
+      expect(peers[1].healthy, isTrue);
+      // No healthy field -> falls back to connected.
+      expect(peers[2].healthy, isFalse);
+      expect(peers[2].active, isFalse);
+    });
+
     test('a trailing /rpc in nodeUrl does not double to /rpc/rpc', () async {
       late Uri captured;
       final mock = MockClient((req) async {

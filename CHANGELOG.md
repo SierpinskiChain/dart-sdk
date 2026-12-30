@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.23.0
+
+### Added — `getPeers()` live peer table
+
+- `SierpinskiClient.getPeers(): Future<List<PeerInfo>>` — the node's live peer
+  table: `{ id, host, port, status, connected, healthy, active, tip }`. Mirrors
+  the TypeScript SDK's `getPeers()`.
+- `PeerInfo` exported from the package root. `healthy` is the node's "is this
+  node alive" answer (connected, or an active roster member participating in
+  the committed consensus — a root node holds no socket to the leaf set, so
+  `connected` alone marked healthy leaf nodes offline) and falls back to
+  `connected` on nodes that predate the field; `active` marks a member of the
+  active roster (seat holder/owner, or a staked leaf set).
+
 ## 1.22.0
 
 ### Fixed — RPC URL normalization

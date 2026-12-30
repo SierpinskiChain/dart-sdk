@@ -104,6 +104,47 @@ class NodeInfo {
   String get chainId => '${_m['chain_id'] ?? _m['chainId'] ?? ''}';
 }
 
+/// One row of `getPeers` — the node's live peer table.
+class PeerInfo {
+  final dynamic raw;
+  const PeerInfo(this.raw);
+
+  Map<String, dynamic> get _m =>
+      raw is Map ? Map<String, dynamic>.from(raw as Map) : {};
+
+  /// Peer node id (0..255).
+  int get id => int.tryParse('${_m['id'] ?? 0}') ?? 0;
+
+  /// Configured host of the peer (empty if unknown).
+  String get host => '${_m['host'] ?? ''}';
+
+  /// P2P port the peer listens on.
+  int get port => int.tryParse('${_m['port'] ?? 0}') ?? 0;
+
+  /// `"connected"` while the outbound link is up, else `"disconnected"`.
+  String get status =>
+      '${_m['status'] ?? (connected ? 'connected' : 'disconnected')}';
+
+  /// The node's own socket to the peer is up.
+  bool get connected => _m['connected'] == true;
+
+  /// The peer is alive: connected, or an active roster member participating in
+  /// the committed consensus. A root node holds no socket to the leaf set, so
+  /// `connected` alone marked healthy leaf nodes offline. Absent on older
+  /// nodes — fall back to [connected].
+  bool get healthy {
+    final v = _m['healthy'];
+    if (v is bool) return v;
+    return connected;
+  }
+
+  /// Member of the active roster (seat holder/owner, or a staked leaf set).
+  bool get active => _m['active'] == true;
+
+  /// Last advertised next-height tip from the peer (0 = none yet).
+  int get tip => int.tryParse('${_m['tip'] ?? 0}') ?? 0;
+}
+
 /// A single balance entry from `getAddressTokenBalances`.
 class TokenBalance {
   final String address;
@@ -339,6 +380,17 @@ class SierpinskiClient {
   /// Fetch node metadata (version, height, peers, sync status).
   Future<NodeInfo> getNodeInfo() async =>
       NodeInfo(await _rpc('getNodeInfo', {'caller_principal': 0}));
+
+  /// Fetch the node's live peer table: id, host, port, connected status,
+  /// health and the peer's last advertised tip. Entries appear when a peer is
+  /// configured or connects; a dead node flips to offline (`healthy: false`)
+  /// instead of disappearing — services (explorer, gateways, monitoring) can
+  /// build their node list from it instead of hardcoding endpoints.
+  Future<List<PeerInfo>> getPeers() async {
+    final raw = await _rpc('getPeers', {'caller_principal': 0});
+    if (raw is! List) return const [];
+    return raw.map((e) => PeerInfo(e)).toList(growable: false);
+  }
 
   /// Fetch block by height.
   Future<Map<String, dynamic>> getBlock(int height) async =>
