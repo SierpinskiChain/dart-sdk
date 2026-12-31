@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.24.0
+## 1.25.0
 
 ### Added — native dApp requests to TriWallet (deep link / App Link)
 
