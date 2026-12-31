@@ -45,11 +45,22 @@ class DappRequest {
   final List<Object?> params;
   final String origin;
 
+  /// Native dApp marker (TriWallet P31). Present only when the caller is a
+  /// native app (`origin: "native:<app>"`); TriWallet answers such a request
+  /// over a deep link instead of a popup/redirect.
+  final NativeAppMarker? nativeApp;
+
+  /// The state id the native app pre-created at its rendezvous (see
+  /// [createGrantState]) for a large delegated grant.
+  final String? spcState;
+
   const DappRequest({
     required this.id,
     required this.method,
     required this.params,
     required this.origin,
+    this.nativeApp,
+    this.spcState,
   });
 
   Map<String, Object?> toJson() => {
@@ -57,7 +68,40 @@ class DappRequest {
         'method': method,
         'params': params,
         'origin': origin,
+        if (nativeApp != null) 'native_app': nativeApp!.toJson(),
+        if (spcState != null) 'spc_state': spcState,
       };
+}
+
+/// A native dApp declaration: `origin: "native:<app>"` plus this marker.
+class NativeAppMarker {
+  /// Custom URL scheme the answer is deep-linked back to (matches `redirect_uri`).
+  final String scheme;
+
+  /// Display label shown on TriWallet's approval screen.
+  final String? name;
+
+  /// https base URL of the app's `/api/state`-style rendezvous for large grants.
+  final String? rendezvous;
+
+  const NativeAppMarker({required this.scheme, this.name, this.rendezvous});
+
+  Map<String, Object?> toJson() => {
+        'scheme': scheme,
+        if (name != null) 'name': name,
+        if (rendezvous != null) 'rendezvous': rendezvous,
+      };
+}
+
+/// A response parsed from a native deep link (`<scheme>://…?spc_response=…`).
+class NativeResponse {
+  final String id;
+  final Object? result;
+  final String? errorMessage;
+
+  const NativeResponse({required this.id, this.result, this.errorMessage});
+
+  bool get hasError => errorMessage != null;
 }
 
 /// A wallet response, as carried in `SPC_RESPONSE` messages or `spc_response`.
@@ -237,6 +281,174 @@ String buildRedirectUrl({
 }) =>
     buildConnectUrl(
         walletUrl: walletUrl, request: request, redirectUri: redirectUri);
+
+// ── Native dApp requests (deep link / App Link) ─────────────────────────────
+//
+// A native app (Flutter, etc.) has no origin and no postMessage: it declares
+// `origin: "native:<app>"` + `native_app`, and TriWallet answers by navigating
+// to `<redirect_uri>?spc_response=<encoded JSON>`. Mirror of the TypeScript
+// SDK's `nativeRequestFields` / `buildNativeRequestUrl` and of TriWallet's
+// `app/lib/dapp/native-request.ts`.
+
+/// `origin: "native:<app>"` — a request from a native app, not a web origin.
+const String nativeOriginPrefix = 'native:';
+
+bool isNativeOrigin(String? origin) =>
+    origin != null &&
+    origin.startsWith(nativeOriginPrefix) &&
+    origin.length > nativeOriginPrefix.length;
+
+final RegExp _schemeRe = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):');
+
+/// The lowercased scheme of a URI, or '' when it has none.
+String schemeOf(String? uri) {
+  if (uri == null) return '';
+  final m = _schemeRe.firstMatch(uri);
+  return m == null ? '' : m.group(1)!.toLowerCase();
+}
+
+const Set<String> _nonCustomSchemes = {
+  'http',
+  'https',
+  'javascript',
+  'data',
+  'blob',
+  'file',
+  'mailto',
+  'tel',
+  'about',
+};
+
+/// True for a custom-scheme URI (`bisco://…`), never http(s)/javascript/data.
+bool isCustomSchemeUri(String? uri) {
+  final s = schemeOf(uri);
+  return s.isNotEmpty && !_nonCustomSchemes.contains(s);
+}
+
+/// Build the URL TriWallet opens for a native request:
+/// `<walletUrl>/dapp/connect?spc_request=<json>&redirect_uri=<scheme>://…`.
+///
+/// Throws an [ArgumentError] when `scheme` is malformed or `redirectUri` is
+/// not a custom-scheme URI of the same scheme.
+String buildNativeRequestUrl({
+  required String walletUrl,
+  required String method,
+  required List<Object?> params,
+  required String redirectUri,
+  required String scheme,
+  String? name,
+  String? rendezvous,
+  String? appId,
+  String? spcState,
+}) {
+  final s = scheme.trim().toLowerCase();
+  if (!RegExp(r'^[a-z][a-z0-9+.-]*$').hasMatch(s)) {
+    throw ArgumentError.value(scheme, 'scheme', 'invalid native scheme');
+  }
+  if (!isCustomSchemeUri(redirectUri)) {
+    throw ArgumentError.value(
+        redirectUri, 'redirectUri', 'must use a custom scheme');
+  }
+  if (schemeOf(redirectUri) != s) {
+    throw ArgumentError.value(
+      redirectUri,
+      'redirectUri',
+      'scheme ${schemeOf(redirectUri)} does not match native_app.scheme $s',
+    );
+  }
+  final request = DappRequest(
+    id: newDappRequestId(),
+    method: method,
+    params: params,
+    origin: '$nativeOriginPrefix${appId ?? s}',
+    nativeApp: NativeAppMarker(scheme: s, name: name, rendezvous: rendezvous),
+    spcState: spcState,
+  );
+  return buildConnectUrl(
+      walletUrl: walletUrl, request: request, redirectUri: redirectUri);
+}
+
+/// Parse a `spc_response` value from a deep link (URL-encoded JSON).
+NativeResponse? parseNativeResponse(String? spcResponse) {
+  if (spcResponse == null || spcResponse.isEmpty) return null;
+  Object? decoded;
+  try {
+    decoded = jsonDecode(Uri.decodeComponent(spcResponse));
+  } catch (_) {
+    try {
+      decoded = jsonDecode(spcResponse);
+    } catch (_) {
+      return null;
+    }
+  }
+  final obj = _asObject(decoded);
+  if (obj == null) return null;
+  final id = obj['id'];
+  if (id is! String || id.isEmpty) return null;
+  final err = _asObject(obj['error']);
+  if (err != null) {
+    final msg = err['message'];
+    return NativeResponse(
+      id: id,
+      errorMessage:
+          (msg is String && msg.isNotEmpty) ? msg : 'Request rejected',
+    );
+  }
+  return NativeResponse(id: id, result: obj['result']);
+}
+
+/// Parse a full deep-link callback URL (`bisco://wallet-return?spc_response=…`)
+/// into its response. Returns null when the link carries no response.
+NativeResponse? parseNativeCallbackUrl(String url) {
+  String? spcResponse;
+  try {
+    spcResponse = Uri.tryParse(url)?.queryParameters['spc_response'];
+  } catch (_) {
+    spcResponse = null;
+  }
+  if (spcResponse == null) {
+    final m = RegExp(r'[?&]spc_response=([^&#]*)').firstMatch(url);
+    if (m != null) spcResponse = Uri.decodeComponent(m.group(1)!);
+  }
+  if (spcResponse == null) return null;
+  return parseNativeResponse(spcResponse);
+}
+
+/// Create a grant state at the app's rendezvous (`POST <rendezvous>` →
+/// `{state}`) and return its id. Pass it as `spcState` when building the
+/// native request: a `spc_grantDelegate` result is ~15 KB — too large for a
+/// deep link — so TriWallet POSTs the grant to `<rendezvous>/<state>` and
+/// returns the same id in `spc_grant_state`.
+///
+/// `http` is a `Future<Object?>` returning the decoded JSON body — the caller
+/// supplies the transport (tests pass a fake).
+Future<String> createGrantState(
+  String rendezvous, {
+  required Future<Object?> Function(String url, {String? method, Object? body})
+      http,
+}) async {
+  final res =
+      await http(rendezvous.replaceAll(RegExp(r'/+$'), ''), method: 'POST');
+  final obj = _asObject(res);
+  final state = obj?['state'];
+  if (state is! String || !RegExp(r'^[0-9a-f]{24,64}$').hasMatch(state)) {
+    throw StateError('grant state create returned no usable state id');
+  }
+  return state;
+}
+
+/// Read the delegated grant TriWallet posted to `<rendezvous>/<state>`. Call
+/// with the `spc_grant_state` value from the deep link.
+Future<Object?> fetchGrantState(
+  String rendezvous,
+  String state, {
+  required Future<Object?> Function(String url, {String? method, Object? body})
+      http,
+}) async {
+  final res = await http(
+      '${rendezvous.replaceAll(RegExp(r'/+$'), '')}/${Uri.encodeComponent(state)}');
+  return _asObject(res)?['payload'];
+}
 
 // ── Result parsers ──────────────────────────────────────────────────────────
 

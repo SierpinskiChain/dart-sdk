@@ -291,4 +291,135 @@ void main() {
       expect(send.hash, '0xhash');
     });
   });
+
+  group('native dApp requests (TriWallet P31)', () {
+    const state = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
+    test('origin and scheme helpers', () {
+      expect(isNativeOrigin('native:bisco'), isTrue);
+      expect(isNativeOrigin('https://bisco.cc'), isFalse);
+      expect(schemeOf('bisco://wallet-return'), 'bisco');
+      expect(isCustomSchemeUri('bisco://wallet-return'), isTrue);
+      expect(isCustomSchemeUri('https://bisco.cc/cb'), isFalse);
+      expect(isCustomSchemeUri('javascript:alert(1)'), isFalse);
+    });
+
+    test('buildNativeRequestUrl carries the native marker', () {
+      final url = buildNativeRequestUrl(
+        walletUrl: triWalletUrl,
+        method: DappMethod.signMessage,
+        params: ['hello'],
+        redirectUri: 'bisco://wallet-return',
+        scheme: 'bisco',
+        name: 'BISCO',
+        rendezvous: 'https://bisco.cc/api/state',
+        spcState: state,
+      );
+      expect(url, startsWith('https://triwallet.org/dapp/connect?'));
+      final q = Uri.parse(url).queryParameters;
+      expect(q['redirect_uri'], 'bisco://wallet-return');
+      final req = jsonDecode(Uri.decodeComponent(q['spc_request']!))
+          as Map<String, dynamic>;
+      expect(req['origin'], 'native:bisco');
+      expect((req['native_app'] as Map)['scheme'], 'bisco');
+      expect((req['native_app'] as Map)['rendezvous'],
+          'https://bisco.cc/api/state');
+      expect(req['spc_state'], state);
+      expect(req['method'], 'spc_signMessage');
+    });
+
+    test('buildNativeRequestUrl refuses a bad or mismatched redirect_uri', () {
+      expect(
+        () => buildNativeRequestUrl(
+          walletUrl: triWalletUrl,
+          method: DappMethod.signMessage,
+          params: const [],
+          redirectUri: 'https://bisco.cc/cb',
+          scheme: 'bisco',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => buildNativeRequestUrl(
+          walletUrl: triWalletUrl,
+          method: DappMethod.signMessage,
+          params: const [],
+          redirectUri: 'evil://cb',
+          scheme: 'bisco',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => buildNativeRequestUrl(
+          walletUrl: triWalletUrl,
+          method: DappMethod.signMessage,
+          params: const [],
+          redirectUri: 'bisco://wallet-return',
+          scheme: 'a b',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('parseNativeResponse reads the encoded payload', () {
+      String enc(Object v) => Uri.encodeComponent(jsonEncode(v));
+      final out = parseNativeResponse(enc({
+        'type': 'SPC_RESPONSE',
+        'id': 'spc_1',
+        'result': {'signature': 's'},
+      }));
+      expect(out?.id, 'spc_1');
+      expect(out?.result, {'signature': 's'});
+      expect(out?.hasError, isFalse);
+
+      final err = parseNativeResponse(enc({
+        'id': 'spc_1',
+        'error': {'message': 'nope'},
+      }));
+      expect(err?.errorMessage, 'nope');
+      expect(err?.hasError, isTrue);
+
+      expect(parseNativeResponse(null), isNull);
+      expect(parseNativeResponse(''), isNull);
+      expect(parseNativeResponse('not json'), isNull);
+      expect(parseNativeResponse(enc({'result': 1})), isNull);
+    });
+
+    test('parseNativeCallbackUrl reads a full deep link', () {
+      final link = 'bisco://wallet-return?spc_response=${Uri.encodeComponent(
+        jsonEncode({
+          'id': 'spc_1',
+          'result': {'ok': true}
+        }),
+      )}';
+      final out = parseNativeCallbackUrl(link);
+      expect(out?.id, 'spc_1');
+      expect(out?.result, {'ok': true});
+      expect(parseNativeCallbackUrl('bisco://wallet-return'), isNull);
+    });
+
+    test('createGrantState POSTs the rendezvous and validates the id',
+        () async {
+      final seen = <String>[];
+      final id = await createGrantState(
+        'https://bisco.cc/api/state/',
+        http: (url, {method, body}) async {
+          seen.add('${method ?? 'GET'} $url');
+          return {'state': state};
+        },
+      );
+      expect(id, state);
+      expect(seen.single, 'POST https://bisco.cc/api/state');
+    });
+
+    test('createGrantState rejects a malformed state id', () async {
+      await expectLater(
+        createGrantState(
+          'https://bisco.cc/api/state',
+          http: (url, {method, body}) async => {'state': '0123456789abcdef'},
+        ),
+        throwsStateError,
+      );
+    });
+  });
 }

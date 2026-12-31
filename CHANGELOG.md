@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.24.0
+
+### Added — native dApp requests to TriWallet (deep link / App Link)
+
+A native app has no origin and no `postMessage`. It now declares
+`origin: "native:<app>"` + a `native_app` marker, and TriWallet answers over a
+deep link (`bisco://wallet-return?spc_response=…`). Mirrors the TypeScript
+SDK's `triwallet` module:
+
+- `isNativeOrigin`, `schemeOf`, `isCustomSchemeUri` — same rules TriWallet
+  applies (a custom-scheme `redirect_uri` only with a matching marker).
+- `buildNativeRequestUrl(walletUrl:, method:, params:, redirectUri:, scheme:,
+  name:, rendezvous:, appId:, spcState:)` — build the native request URL;
+  throws `ArgumentError` on a bad scheme or a mismatched/non-custom
+  `redirect_uri`.
+- `NativeAppMarker`, `NativeResponse`; `DappRequest` gained `nativeApp` and
+  `spcState` (serialized as `native_app` / `spc_state`).
+- `parseNativeResponse(spcResponse)` / `parseNativeCallbackUrl(url)` — read the
+  `spc_response` from the deep link.
+- `createGrantState(rendezvous, http:)` / `fetchGrantState(rendezvous, state,
+  http:)` — the delegated-grant rendezvous. **The dApp hosts it**:
+  `POST <rendezvous>` → `{state}`, pass it as `spc_state`; TriWallet posts the
+  grant to `<rendezvous>/<state>` and returns the same id as `spc_grant_state`.
+
 ## 1.23.0
 
 ### Added — `getPeers()` live peer table

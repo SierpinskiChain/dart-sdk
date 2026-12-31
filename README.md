@@ -125,6 +125,37 @@ available on web too. Parsing/normalization is the same as the TS SDK:
 `normalizeConnectResult`, `parseSignResult`, `parseSendResult`,
 `addressAliasMap`, `resolveConnectedAddress`, `parseRedirectResponse`.
 
+### Native dApp requests (deep link / App Link)
+
+A native app declares `origin: "native:<app>"` + a `native_app` marker and
+TriWallet answers over a deep link (`bisco://wallet-return?spc_response=…`):
+
+```dart
+final url = buildNativeRequestUrl(
+  walletUrl: triWalletUrl,
+  method: DappMethod.signMessage,
+  params: [message],
+  redirectUri: 'bisco://wallet-return',
+  scheme: 'bisco',
+  name: 'BISCO',
+  rendezvous: 'https://bisco.cc/api/state',
+  spcState: spcState, // from createGrantState(rendezvous, http: ...)
+);
+// When the app receives the deep link:
+final res = parseNativeCallbackUrl(deepLink); // { id, result?, error? }
+```
+
+- `isNativeOrigin`, `schemeOf`, `isCustomSchemeUri` — the rules TriWallet
+  applies (a custom-scheme `redirect_uri` only with a matching marker).
+- `buildNativeRequestUrl(...)` — throws `ArgumentError` on a bad scheme or a
+  mismatched/non-custom `redirect_uri`.
+- `parseNativeResponse(spcResponse)` / `parseNativeCallbackUrl(url)` — read the
+  `spc_response` from the deep link.
+- `createGrantState(rendezvous, http:)` / `fetchGrantState(rendezvous, state,
+  http:)` — the dApp-hosted grant rendezvous (`POST <rendezvous>` → `{state}`;
+  TriWallet posts the grant to `<rendezvous>/<state>` and returns that id as
+  `spc_grant_state`). `http` is your transport callback (tests pass a fake).
+
 ## Parity notes
 
 - **Addresses**: v1 (15 chars), v2 (25), v3 (47, algorithm-tagged). A v3
